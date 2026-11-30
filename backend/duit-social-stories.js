@@ -160,6 +160,10 @@ function register(app) {
   router.use((req,res,next)=>{
     if(req.method==='GET' && /^\/publisher\/media\/[1-9]\d*$/.test(req.path))
       return next('router');
+    // O Service Worker pode receber a notificação com a sessão expirada.
+    // O recibo usa um identificador UUID aleatório e só altera o respetivo envio.
+    // Não expõe dados nem concede acesso às Stories.
+    if(req.method==='POST' && req.path==='/push/receipt')return next();
     return requireAdmin(req,res,next);
   });
   router.use(originOk);
@@ -524,7 +528,7 @@ function register(app) {
         const due=db.prepare(`SELECT s.id,s.client_id,s.scheduled_at,u.name,u.company
           FROM duit_social_stories s JOIN users u ON u.id=s.client_id
           WHERE s.status='ready' AND s.notified_at IS NULL AND s.media_name IS NOT NULL
-            AND datetime(s.scheduled_at)>=datetime('now','-2 hours')
+            AND datetime(s.scheduled_at)>=datetime('now','-12 hours')
           ORDER BY s.scheduled_at ASC LIMIT 30`).all();
         const subscribers=db.prepare('SELECT endpoint,subscription_json FROM duit_social_push_subscriptions').all();
         if(!subscribers.length){
@@ -542,13 +546,15 @@ function register(app) {
             db.prepare("UPDATE duit_social_stories SET notified_at=datetime('now') WHERE id=? AND notified_at IS NULL").run(story.id);
             continue;
           }
-          // No máximo 6 tentativas, com intervalo mínimo de 3 minutos.
-          // Não repetir incessantemente se o Android estiver offline.
-          if(existing.attempts>=6){
-            console.warn('[duit-social] Story '+story.id+': 6 tentativas sem confirmação do Android; alerta pendente de verificação');
+          // O Push pode ser aceite pelo gateway mas chegar tarde ao Android.
+          // Repetir de forma limitada ao longo do dia (não parar ao fim de 18 min).
+          // Intervalos crescentes evitam avisos excessivos quando estiver offline.
+          const retryMinutes=[0,3,5,10,20,30,45,60,90,90,90,90];
+          if(existing.attempts>=retryMinutes.length){
             continue;
           }
-          if(existing.last_accepted && Date.now()-Date.parse(existing.last_accepted.replace(' ','T')+'Z')<180000)continue;
+          const retryWait=retryMinutes[Math.min(existing.attempts,retryMinutes.length-1)]*60000;
+          if(existing.last_accepted && Date.now()-Date.parse(existing.last_accepted.replace(' ','T')+'Z')<retryWait)continue;
           let sent=0;
           for(const row of subscribers){
             const id=crypto.randomUUID();
