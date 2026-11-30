@@ -2,6 +2,16 @@ const db=require('./db');
 const {requireAdmin}=require('./auth');
 const {ensureTable,resolveProspectEmail}=require('./prospect-email-resolver');
 
+// Atualiza apenas prospects ainda por contactar e sem histórico de envio.
+function applyDefaultToPending(){
+  const tpl=db.prepare('SELECT id FROM prospect_email_templates WHERE is_default=1 AND is_active=1 ORDER BY id LIMIT 1').get();
+  if(!tpl)return 0;
+  const cols=new Set(db.prepare('PRAGMA table_info(prospect_crm)').all().map(c=>c.name));
+  if(!cols.has('email_sent_at'))throw new Error('Histórico de envio indisponível.');
+  const guards=['email_sent_at','email_first_sent_at','email_send_count','resend_email_id','dm_sent_at'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':"COALESCE("+k+",'')=''");
+  return db.prepare("UPDATE prospect_crm SET email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1) AND "+guards.join(' AND ')+" AND COALESCE(email_template_id,0)<>?").run(tpl.id,tpl.id).changes;
+}
+
 module.exports=function(app){
   ensureTable();
 
@@ -17,6 +27,7 @@ module.exports=function(app){
       const x=db.prepare(`INSERT INTO prospect_email_templates(name,description,subject,body,dm_body,html_body,is_default,is_active,updated_at)
         VALUES(?,?,?,?,?,?,?,?,datetime('now'))`).run(name.slice(0,120),description.slice(0,500),subject.slice(0,250),body.slice(0,12000),dmBody.slice(0,4000),htmlBody.slice(0,30000),Number(b.is_default||0)===1?1:0,b.is_active===false?0:1);
       if(!db.prepare('SELECT id FROM prospect_email_templates WHERE is_default=1 AND is_active=1').get())db.prepare('UPDATE prospect_email_templates SET is_default=1 WHERE id=?').run(x.lastInsertRowid);
+      if(Number(b.is_default||0)===1)applyDefaultToPending();
       return x.lastInsertRowid;
     });
     res.json({ok:true,id:tx()});
@@ -34,8 +45,9 @@ module.exports=function(app){
         const first=db.prepare('SELECT id FROM prospect_email_templates WHERE is_active=1 ORDER BY id LIMIT 1').get();
         if(first)db.prepare('UPDATE prospect_email_templates SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END').run(first.id);
       }
+      return b.is_default!==undefined&&makeDefault?applyDefaultToPending():0;
     });
-    tx();res.json({ok:true});
+    const updated=tx();res.json({ok:true,updated});
   });
 
   app.delete('/api/admin/prospect-email-templates/:id',requireAdmin,(req,res)=>{
