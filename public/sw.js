@@ -1,5 +1,5 @@
 /* DUIT Portal — Service Worker */
-const VERSION = 'duit-v48';
+const VERSION = 'duit-v49-push';
 const STATIC_CACHE = `static-${VERSION}`;
 const RUNTIME_CACHE = `runtime-${VERSION}`;
 
@@ -114,8 +114,17 @@ self.addEventListener('push', event => {
  const title=String(payload.title||'DUIT · Story pronta').slice(0,120);
  const body=String(payload.body||'Tem uma Story para publicar.').slice(0,240);
  const raw=String(payload.url||'/social-stories.html?mode=stories');
- const target=raw.startsWith('/social-stories.html?story=')||raw==='/social-stories.html?mode=stories'
-  ?raw:'/social-stories.html?mode=stories';
+ // Aceitar apenas caminhos internos da área Stories, preservando o ID e
+ // o modo standalone enviado pelo servidor.
+ let target='/social-stories.html?mode=stories&standalone=1';
+ try{
+  const parsed=new URL(raw,self.location.origin);
+  if(parsed.origin===self.location.origin&&parsed.pathname==='/social-stories.html'){
+   const story=parsed.searchParams.get('story');
+   if(story&&/^[1-9][0-9]*$/.test(story))
+    target+='&story='+encodeURIComponent(story);
+  }
+ }catch(_){};
  const id=String(payload.notification_id||'');
  event.waitUntil((async()=>{
   // Nunca atrasar a notificação à espera da confirmação de rede.
