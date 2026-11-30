@@ -131,8 +131,10 @@ self.addEventListener('push', event => {
   const receipt=duitPushReceipt(id,'received');
   await self.registration.showNotification(title,{
    body,
-   tag:id?'duit-story-'+id:'duit-story-'+target,
-   renotify:true,
+   // Reenvios da mesma Story substituem o aviso anterior, em vez de
+   // acumular várias notificações com o mesmo conteúdo.
+   tag:target.includes('story=')?'duit-story-'+new URL(target,self.location.origin).searchParams.get('story'):(id?'duit-test-'+id:'duit-story-general'),
+   renotify:false,
    icon:'/icons/icon-192.png',
    badge:'/icons/icon-192.png',
    data:{url:target}
