@@ -552,6 +552,40 @@ function ensureTable(){
     })();
   }catch(e){console.warn('[crm] remove designer email portrait:',e.message)}
 
+
+  /* DUIT_DESIGN_SAVINGS_20261130 — approved visual campaign; preserve sent prospect assignments. */
+  try{
+    db.exec("CREATE TABLE IF NOT EXISTS prospect_email_template_migrations(key TEXT PRIMARY KEY,applied_at TEXT DEFAULT(datetime('now')))");
+    const migrationKey='20261130_design_savings_v1';
+    const lp=db.prepare("SELECT id,public_key FROM landing_pages WHERE slug='duit-design' AND is_active=1").get();
+    if(lp&&lp.public_key&&!db.prepare('SELECT 1 FROM prospect_email_template_migrations WHERE key=?').get(migrationKey)){
+      const subject="Tenha um designer. Poupe mais de 90%.";
+      const body="Ter um designer. Sem gastar uma fortuna.\n\nPode poupar mais de 90%* face à contratação de um designer a tempo inteiro.\n\nContratar um designer pode custar-lhe mais de 17.000€ por ano.\n\nA DUIT Design nasceu para mudar isso. Trabalhe diretamente comigo por um único valor mensal, acessível e fixo.\n\nSem contar horas.\nSem pedir orçamentos.\nSem pagar por cada trabalho.\n\nNum mês precisa de muito. Noutro, de pouco. O valor mantém-se.\n\nO seu designer. Quando precisa. Sem complicações.\n\nSaiba como funciona: {lp_url}\n\n* Poupança potencial face ao custo anual de contratação de 17.325€ (1.000€ brutos × 14 meses, mais 23,75% de contribuição patronal), se o custo anual DUIT for inferior a 10% desse montante. Comparação de custos, não de dedicação a tempo inteiro.";
+      const html="<table role=\"presentation\" width=\"600\" style=\"width:100%;max-width:600px;background:#fff;border-collapse:collapse;margin:0 auto;font-family:Arial,sans-serif;color:#151515\" cellpadding=\"0\" cellspacing=\"0\"><tr><td style=\"background:#111;padding:32px 40px 35px;color:white\"><div style=\"font-size:13px;font-weight:700;letter-spacing:2px;color:#FFD200\">DUIT DESIGN</div><div style=\"font-size:34px;line-height:1.15;font-weight:600;margin-top:24px;letter-spacing:-.8px\">Ter um designer.<br>Sem gastar uma fortuna.</div><div style=\"font-size:17px;margin-top:25px;color:#ddd\">Pode poupar mais de</div><div style=\"font-size:96px;font-weight:700;letter-spacing:-5px;line-height:1.02;color:#FFD200\">90%<sup style=\"font-size:27px;vertical-align:top;letter-spacing:0\">*</sup></div><div style=\"font-size:17px;line-height:1.4;color:#ddd;margin-top:8px\">face à contratação de um designer a tempo inteiro.</div></td></tr><tr><td style=\"padding:30px 40px 24px\"><p style=\"margin:0;font-size:19px;line-height:1.5\">Contratar um designer pode custar-lhe mais de <strong>17.000€ por ano.</strong></p><p style=\"margin:16px 0 0;font-size:16px;line-height:1.6\">A DUIT Design nasceu para mudar isso.<br>Trabalhe diretamente comigo por um único valor mensal, acessível e fixo.</p><table role=\"presentation\" width=\"100%\" style=\"border-collapse:collapse;margin-top:24px;font-size:16px;line-height:1.4\"><tr><td style=\"border-top:1px solid #ddd;padding:10px 0\"><span style=\"color:#111;background:#FFD200;padding:1px 5px\">✓</span>&nbsp; Sem contar horas.</td></tr><tr><td style=\"border-top:1px solid #ddd;padding:10px 0\"><span style=\"color:#111;background:#FFD200;padding:1px 5px\">✓</span>&nbsp; Sem pedir orçamentos.</td></tr><tr><td style=\"border-top:1px solid #ddd;border-bottom:1px solid #ddd;padding:10px 0\"><span style=\"color:#111;background:#FFD200;padding:1px 5px\">✓</span>&nbsp; Sem pagar por cada trabalho.</td></tr></table><p style=\"font-size:16px;line-height:1.5;margin:18px 0 0\">Num mês precisa de muito. Noutro, de pouco.<br><strong>O valor mantém-se.</strong></p></td></tr><tr><td style=\"padding:0 34px 26px\"><table role=\"presentation\" width=\"100%\" style=\"border-collapse:collapse\" cellpadding=\"0\" cellspacing=\"0\"><tr><td width=\"33.33%\" valign=\"top\" style=\"padding:0 3px\"><a href=\"{lp_url}\"><img src=\"__PORTAL__/portfolio/dg2.webp\" alt=\"Brochura turística\" width=\"176\" style=\"display:block;width:100%;height:auto;border:0;border-radius:3px\"></a></td><td width=\"33.33%\" valign=\"top\" style=\"padding:0 3px\"><a href=\"{lp_url}\"><img src=\"__PORTAL__/portfolio/dg3.webp\" alt=\"Material editorial\" width=\"176\" style=\"display:block;width:100%;height:auto;border:0;border-radius:3px\"></a></td><td width=\"33.33%\" valign=\"top\" style=\"padding:0 3px\"><a href=\"{lp_url}\"><img src=\"__PORTAL__/portfolio/dg.webp\" alt=\"Campanha gráfica\" width=\"176\" style=\"display:block;width:100%;height:auto;border:0;border-radius:3px\"></a></td></tr></table></td></tr><tr><td style=\"background:#FFD200;padding:30px 40px 32px\"><div style=\"font-size:29px;line-height:1.15;font-weight:600;letter-spacing:-.5px\">O seu designer.<br>Quando precisa.</div><div style=\"font-size:17px;margin-top:10px\">Sem complicações.</div><a href=\"{lp_url}\" style=\"display:inline-block;margin-top:22px;background:#111;color:white;padding:15px 23px;font-size:16px;font-weight:700;text-decoration:none;border-radius:5px\">Saiba como funciona →</a></td></tr><tr><td style=\"padding:20px 40px 25px;color:#666;font-size:11px;line-height:1.5\">* Poupança potencial face a um custo anual de contratação de 17.325€ (1.000€ brutos × 14 meses, mais 23,75% de contribuição patronal), considerando um custo anual DUIT inferior a 10% desse montante. A comparação refere-se ao custo, não à dedicação a tempo inteiro.<br><br>DUIT · <a href=\"https://duit.pt\">duit.pt</a> · info@duit.pt</td></tr></table>".replace(/__PORTAL__/g,PORTAL_URL);
+      const description='Campanha DUIT Design: valor mensal fixo e poupança potencial face a contratação a tempo inteiro.';
+      const dm='Ter um designer não tem de sair caro. Um único valor mensal, sem contar horas nem pedir orçamentos. Saiba como funciona: {lp_url}';
+      const name='DUIT Design — Poupe mais de 90%';
+      db.transaction(()=>{
+        const existing=db.prepare('SELECT id FROM prospect_email_templates WHERE name=? ORDER BY id LIMIT 1').get(name);
+        let id;
+        if(existing){
+          id=existing.id;
+          db.prepare("UPDATE prospect_email_templates SET description=?,subject=?,body=?,html_body=?,dm_body=?,is_active=1,updated_at=datetime('now') WHERE id=?").run(description,subject,body,html,dm,id);
+        }else{
+          id=db.prepare("INSERT INTO prospect_email_templates(name,description,subject,body,html_body,dm_body,is_default,is_active) VALUES(?,?,?,?,?,?,0,1)").run(name,description,subject,body,html,dm).lastInsertRowid;
+        }
+        db.prepare('UPDATE prospect_email_templates SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END').run(id);
+        db.prepare("UPDATE landing_pages SET email_subject=?,email_body=?,email_html=?,email_format='html',updated_at=datetime('now') WHERE id=?").run(subject,body,html,lp.id);
+        const cols=new Set(db.prepare('PRAGMA table_info(prospect_crm)').all().map(x=>x.name));
+        const guards=['email_sent_at','email_first_sent_at','email_send_count'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':k+' IS NULL');
+        if(!guards.length)throw new Error('No email history guards available');
+        const result=db.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1) AND "+guards.join(' AND ')).run(lp.id,id);
+        db.prepare('INSERT INTO prospect_email_template_migrations(key) VALUES(?)').run(migrationKey);
+        console.log('[crm] DUIT Design savings campaign:',result.changes,'unsent prospects updated');
+      })();
+    }
+  }catch(e){console.warn('[crm] DUIT Design savings campaign:',e.message)}
+
   const def=db.prepare('SELECT id FROM prospect_email_templates WHERE is_default=1 AND is_active=1 ORDER BY id LIMIT 1').get();
   if(!def){
     const first=db.prepare('SELECT id FROM prospect_email_templates WHERE is_active=1 ORDER BY id LIMIT 1').get();
