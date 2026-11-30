@@ -51,4 +51,16 @@ try {
   let count=0;
   prospectDb.transaction(()=>{for(const row of rows) if(!existingProspectIds.has(row.user_id)) count+=update.run(lp.id,tpl.id,row.user_id).changes;})();
   console.log('[crm] Predefinições nos novos prospects:',count);
+  // Reparação única: sincroniza também os pendentes importados anteriormente.
+  const key='20261130_sync_pending_defaults_v2';
+  prospectDb.exec("CREATE TABLE IF NOT EXISTS prospect_email_template_migrations(key TEXT PRIMARY KEY,applied_at TEXT DEFAULT(datetime('now')))");
+  const cols=new Set(prospectDb.prepare('PRAGMA table_info(prospect_crm)').all().map(c=>c.name));
+  if(!cols.has('email_sent_at'))throw new Error('Histórico de envio indisponível');
+  const guards=['email_sent_at','email_first_sent_at','email_send_count','resend_email_id','dm_sent_at'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':"COALESCE("+k+",'')=''");
+  prospectDb.transaction(()=>{
+    if(prospectDb.prepare('SELECT 1 FROM prospect_email_template_migrations WHERE key=?').get(key))return;
+    const updated=prospectDb.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1) AND "+guards.join(' AND ')).run(lp.id,tpl.id);
+    prospectDb.prepare('INSERT INTO prospect_email_template_migrations(key) VALUES(?)').run(key);
+    console.log('[crm] Sincronização de pendentes:',updated.changes);
+  })();
 } catch(e) { console.warn('[crm] Predefinições novos prospects:',e.message); }
