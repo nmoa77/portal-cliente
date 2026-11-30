@@ -526,20 +526,22 @@ function ensureTable(){
   }catch(e){console.warn('[crm] designer campaign:',e.message)}
 
 
-  /* DUIT_DESIGN_PENDING_20261126 — apply existing design campaign to current pending prospects once. */
+  /* Apply the currently configured default to unsent pending prospects once. */
   try {
-    const key='20261126_design_pending_v3';
+    const key='20261130_current_default_pending_v1';
     const lp=db.prepare("SELECT id FROM landing_pages WHERE slug='duit-design' AND is_active=1").get();
-    const tpl=db.prepare("SELECT id FROM prospect_email_templates WHERE name=? AND is_active=1 ORDER BY id LIMIT 1").get('DUIT Design — O seu designer');
+    const tpl=db.prepare("SELECT id FROM prospect_email_templates WHERE is_default=1 AND is_active=1 ORDER BY id LIMIT 1").get();
     if(lp&&tpl&&!db.prepare('SELECT 1 FROM prospect_email_template_migrations WHERE key=?').get(key)){
+      const cols=new Set(db.prepare('PRAGMA table_info(prospect_crm)').all().map(x=>x.name));
+      const guards=['email_sent_at','email_first_sent_at','email_send_count','resend_email_id'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':"COALESCE("+k+",'')=''");
+      if(!cols.has('email_sent_at'))throw new Error('Email history unavailable');
       db.transaction(()=>{
-        db.prepare('UPDATE prospect_email_templates SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END').run(tpl.id);
-        const result=db.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1)").run(lp.id,tpl.id);
+        const result=db.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1) AND "+guards.join(' AND ')).run(lp.id,tpl.id);
         db.prepare('INSERT INTO prospect_email_template_migrations(key) VALUES(?)').run(key);
-        console.log('[crm] DUIT Design pending migration:',result.changes,'updated');
+        console.log('[crm] Current default pending migration:',result.changes,'updated');
       })();
     }
-  }catch(e){console.warn('[crm] DUIT Design pending migration:',e.message)}
+  }catch(e){console.warn('[crm] Current default pending migration:',e.message)}
 
   /* Remove the portrait from the designer email only, including already migrated installations. */
   try{
