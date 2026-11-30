@@ -514,34 +514,13 @@ function ensureTable(){
         const existing=db.prepare("SELECT id FROM prospect_email_templates WHERE name=?").get('DUIT Design — O seu designer');
         let id=existing?.id;
         if(!id)id=db.prepare("INSERT INTO prospect_email_templates(name,description,subject,body,html_body,dm_body,is_default,is_active) VALUES(?,?,?,?,?,?,0,1)").run('DUIT Design — O seu designer','Campanha pessoal com fotografia e portefólio reais.',subject,body,html,'Olá, sou o Nuno, designer gráfico da DUIT. Conheça como trabalho: {lp_url}').lastInsertRowid;
-        db.prepare('UPDATE prospect_email_templates SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END').run(id);
+        // A configuração predefinida pertence exclusivamente ao administrador.
         db.prepare("UPDATE landing_pages SET email_subject=?,email_body=?,email_html=?,email_format='html' WHERE id=?").run(subject,body,html,lp.id);
-        const cols=new Set(db.prepare('PRAGMA table_info(prospect_crm)').all().map(x=>x.name));
-        const guards=['email_sent_at','email_first_sent_at','email_send_count'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':k+' IS NULL');
-        if(!guards.length)throw new Error('No email history guards available');
-        db.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND "+guards.join(' AND ')).run(lp.id,id);
         db.prepare('INSERT INTO prospect_email_template_migrations(key) VALUES(?)').run(migrationKey);
       })();
     }
   }catch(e){console.warn('[crm] designer campaign:',e.message)}
 
-
-  /* Apply the currently configured default to unsent pending prospects once. */
-  try {
-    const key='20261130_current_default_pending_v1';
-    const lp=db.prepare("SELECT id FROM landing_pages WHERE slug='duit-design' AND is_active=1").get();
-    const tpl=db.prepare("SELECT id FROM prospect_email_templates WHERE is_default=1 AND is_active=1 ORDER BY id LIMIT 1").get();
-    if(lp&&tpl&&!db.prepare('SELECT 1 FROM prospect_email_template_migrations WHERE key=?').get(key)){
-      const cols=new Set(db.prepare('PRAGMA table_info(prospect_crm)').all().map(x=>x.name));
-      const guards=['email_sent_at','email_first_sent_at','email_send_count','resend_email_id'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':"COALESCE("+k+",'')=''");
-      if(!cols.has('email_sent_at'))throw new Error('Email history unavailable');
-      db.transaction(()=>{
-        const result=db.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1) AND "+guards.join(' AND ')).run(lp.id,tpl.id);
-        db.prepare('INSERT INTO prospect_email_template_migrations(key) VALUES(?)').run(key);
-        console.log('[crm] Current default pending migration:',result.changes,'updated');
-      })();
-    }
-  }catch(e){console.warn('[crm] Current default pending migration:',e.message)}
 
   /* Remove the portrait from the designer email only, including already migrated installations. */
   try{
@@ -576,14 +555,10 @@ function ensureTable(){
         }else{
           id=db.prepare("INSERT INTO prospect_email_templates(name,description,subject,body,html_body,dm_body,is_default,is_active) VALUES(?,?,?,?,?,?,0,1)").run(name,description,subject,body,html,dm).lastInsertRowid;
         }
-        db.prepare('UPDATE prospect_email_templates SET is_default=CASE WHEN id=? THEN 1 ELSE 0 END').run(id);
+        // A configuração predefinida pertence exclusivamente ao administrador.
         db.prepare("UPDATE landing_pages SET email_subject=?,email_body=?,email_html=?,email_format='html',updated_at=datetime('now') WHERE id=?").run(subject,body,html,lp.id);
-        const cols=new Set(db.prepare('PRAGMA table_info(prospect_crm)').all().map(x=>x.name));
-        const guards=['email_sent_at','email_first_sent_at','email_send_count'].filter(k=>cols.has(k)).map(k=>k==='email_send_count'?'COALESCE(email_send_count,0)=0':k+' IS NULL');
-        if(!guards.length)throw new Error('No email history guards available');
-        const result=db.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE lead_status='por_contactar' AND user_id IN (SELECT id FROM users WHERE is_prospect=1) AND "+guards.join(' AND ')).run(lp.id,id);
         db.prepare('INSERT INTO prospect_email_template_migrations(key) VALUES(?)').run(migrationKey);
-        console.log('[crm] DUIT Design savings campaign:',result.changes,'unsent prospects updated');
+        console.log('[crm] DUIT Design savings campaign: template available');
       })();
     }
   }catch(e){console.warn('[crm] DUIT Design savings campaign:',e.message)}
@@ -709,41 +684,11 @@ function resolveProspectEmail(userId,landingPageId,emailTemplateId){
   const p=prospectRow(userId);
   if(!p)return null;
 
-  const lpId=Number(landingPageId||p.landing_page_id||0);
-  const selectedTemplateId=Number(emailTemplateId||p.email_template_id||0);
-  const hasEmailArea=Boolean(String(p.email_area||'').trim());
+  const defaultLp=db.prepare("SELECT id FROM landing_pages WHERE is_default=1 AND is_active=1 AND slug<>'site-duit' LIMIT 1").get();
+  const lpId=Number(landingPageId||p.landing_page_id||defaultLp?.id||0);
+  const selectedTemplateId=Number(emailTemplateId||p.email_template_id||getTemplate(null)?.id||0);
 
-  // Regra DUIT:
-  // sem Área do email definida, a Landing Page associada é a fonte principal
-  // do preview e do envio. Não se tenta inferir conteúdo pelo setor.
-  if(!hasEmailArea&&lpId){
-    const lp=db.prepare('SELECT * FROM landing_pages WHERE id=? AND is_active=1').get(lpId);
-    if(!lp)return {error:'Landing Page não encontrada ou inativa.'};
-
-    const pForLp={...p,sector_landing_page_key:lp.public_key,sector_landing_page_title:lp.title,sector_landing_page_id:lp.id};
-    const subject=fill(lp.email_subject,pForLp)||('DUIT — '+lp.title);
-    const body=fill(lp.email_body,pForLp);
-    const emailHtml=fill(lp.email_html,pForLp);
-    const emailFormat=String(lp.email_format||'text')==='html'&&emailHtml.trim()?'html':'text';
-
-    if(emailFormat==='html'&&!emailHtml.trim())return {error:'A Landing Page associada está em modo HTML mas ainda não tem HTML configurado.'};
-    if(emailFormat==='text'&&!body.trim())return {error:'A Landing Page associada ainda não tem texto de email configurado.'};
-
-    return {
-      prospect:pForLp,
-      source_type:'landing_page_no_area',
-      source_name:lp.title,
-      landing_page:lp,
-      template:null,
-      subject,
-      body,
-      email_html:emailHtml,
-      email_format:emailFormat
-    };
-  }
-
-  // Quando existe Área do email, a abordagem selecionada pode definir o conteúdo
-  // e a Landing Page funciona como destino do CTA.
+  // Abordagem determina o conteúdo; a LP determina apenas o destino.
   if(selectedTemplateId){
     const tpl=getTemplate(selectedTemplateId);
     if(!tpl)return {error:'A abordagem selecionada não existe ou está inativa.'};
@@ -769,24 +714,7 @@ function resolveProspectEmail(userId,landingPageId,emailTemplateId){
     };
   }
 
-  // Compatibilidade: se não houver abordagem explícita e a LP tiver o seu
-  // próprio email configurado, mantém-se o comportamento antigo.
-  if(lpId){
-    const lp=db.prepare('SELECT * FROM landing_pages WHERE id=? AND is_active=1').get(lpId);
-    if(!lp)return {error:'Landing Page não encontrada ou inativa.'};
-    const pForLp={...p,sector_landing_page_key:lp.public_key,sector_landing_page_title:lp.title,sector_landing_page_id:lp.id};
-    const subject=fill(lp.email_subject,pForLp)||('DUIT — '+lp.title);
-    const body=fill(lp.email_body,pForLp);
-    const emailHtml=fill(lp.email_html,pForLp);
-    const emailFormat=String(lp.email_format||'text')==='html'&&emailHtml.trim()?'html':'text';
-    if(emailFormat==='html'&&!emailHtml.trim())return {error:'Esta Landing Page está em modo HTML mas ainda não tem HTML configurado.'};
-    if(emailFormat==='text'&&!body.trim())return {error:'Esta Landing Page ainda não tem texto de email configurado.'};
-    return {prospect:pForLp,source_type:'landing_page',source_name:lp.title,landing_page:lp,template:null,subject,body,email_html:emailHtml,email_format:emailFormat};
-  }
-
-  const tpl=getTemplate(null);
-  if(!tpl)return {error:'Não existe nenhuma abordagem ativa.'};
-  return {prospect:p,source_type:'default_template',source_name:tpl.name,landing_page:null,template:tpl,subject:fill(tpl.subject,p),body:fill(tpl.body,p),email_html:fill(tpl.html_body||'',p),email_format:String(tpl.html_body||'').trim()?'html':'text'};
+  return {error:'Não existe nenhuma abordagem ativa.'};
 }
 
 module.exports={ensureTable,fill,resolveProspectApproach,resolveProspectEmail,DEFAULT_DM_BODY};
