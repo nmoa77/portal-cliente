@@ -625,7 +625,7 @@
     </div></details>`;
   }
 
-  function renderCrmTable(main){const daily=crmDmDailyInfo(),list=filteredProspects(),atacar=list.filter(p=>p.priority==='atacar').length,ativos=list.filter(p=>['respondeu','interessado','proposta'].includes(p.lead_status)).length,enviados=list.filter(p=>{const rs=String(p.resend_status||'').toLowerCase();return !!p.resend_email_id||['sent','delivered','opened','clicked','delivery_delayed'].includes(rs)}).length;main.innerHTML=`<div class="page-head"><div><div class="eyebrow">Pipeline comercial</div><h1>Prospecção</h1><p class="lede">Encontre o cliente certo, defina a proposta certa e acompanhe tudo sem perder tempo.</p></div><div class="page-head-actions"><button class="btn btn-ghost" onclick="openProspectApproaches()">Abordagens</button><button class="btn btn-ghost" id="crm-validate-pending" onclick="crmValidatePendingEmails()">✓ Validar pendentes</button><button class="btn btn-ghost" id="crm-send-pending" onclick="crmSendPendingEmails()">✉ Enviar válidos</button><button class="btn btn-yellow" onclick="openCrmProspect()">${svg('plus')} Novo prospect</button></div></div><div class="crm-kpis"><div class="crm-kpi"><div class="eyebrow">Prospects</div><b>${list.length}</b></div><div class="crm-kpi"><div class="eyebrow">🔥 A atacar</div><b>${atacar}</b></div><div class="crm-kpi"><div class="eyebrow">✉️ Enviados</div><b>${enviados}</b></div><div class="crm-kpi"><div class="eyebrow">Em conversa</div><b>${ativos}</b></div></div>${crmApproachStatsHtml()}<div class="crm-toolbar"><input class="crm-search" id="crm-search" placeholder="Pesquisar empresa, setor, localidade..." value="${safe(crmFilter.q)}" oninput="crmSetFilter('q',this.value)"><select onchange="crmSetFilter('priority',this.value)"><option value="all" ${crmFilter.priority==='all'?'selected':''}>Todas as prioridades</option><option value="atacar" ${crmFilter.priority==='atacar'?'selected':''}>🔥 Atacar</option><option value="possivel" ${crmFilter.priority==='possivel'?'selected':''}>🟡 Possível</option><option value="nao_prioritario" ${crmFilter.priority==='nao_prioritario'?'selected':''}>Não prioritário</option></select><select onchange="crmSetFilter('status',this.value)"><option value="all" ${crmFilter.status==='all'?'selected':''}>Todos</option><option value="falta_contactar" ${crmFilter.status==='falta_contactar'?'selected':''}>Falta contactar</option><option value="contactado" ${crmFilter.status==='contactado'?'selected':''}>Contactados</option><option value="nao_abriu" ${crmFilter.status==='nao_abriu'?'selected':''}>Não abriu</option><option value="email_visto" ${crmFilter.status==='email_visto'?'selected':''}>Email visto</option><option value="nao_respondeu" ${crmFilter.status==='nao_respondeu'?'selected':''}>Não respondeu</option></select><select onchange="crmSetFilter('cta',this.value)"><option value="all" ${crmFilter.cta==='all'?'selected':''}>Todos os CTAs</option><option value="clicado" ${crmFilter.cta==='clicado'?'selected':''}>🔗 CTA clicado</option><option value="por_clicar" ${crmFilter.cta==='por_clicar'?'selected':''}>CTA por clicar</option></select></div>${crmSocialControlHtml()}<div class="card table-card" style="overflow-x:auto">${!list.length?'<div class="empty" style="padding:36px 0">Nenhum prospect com estes filtros.</div>':`<table class="table crm-table"><thead><tr><th>Empresa</th><th>Setor</th><th>Potencial</th><th>Estado</th><th>Contacto</th><th>Abordagem</th><th>Landing Page</th><th>Solução</th><th class="crm-sort" onclick="event.stopPropagation();crmToggleDateSort('first')">1.º envio ${crmDateSortField==='first'&&crmDateSort!=='none'?(crmDateSort==='asc'?'↑':'↓'):''}</th><th class="crm-sort" onclick="event.stopPropagation();crmToggleDateSort('last')">Último envio ${crmDateSortField==='last'&&crmDateSort!=='none'?(crmDateSort==='asc'?'↑':'↓'):''}</th><th>Follow-up</th><th></th></tr></thead><tbody>${list.map(p=>{const plan=getPlan(p);return `<tr class="interactive" onclick="openCrmProspect(${p.id})"><td><strong>${safe(p.company||p.name)}</strong><div style="font-size:12px;color:var(--muted)">${safe(p.email||'')}${p.phone?' · '+safe(p.phone):''}</div><div class="crm-contact-links">${p.website?`<a href="${safe(p.website)}" target="_blank" onclick="event.stopPropagation()">Website</a>`:''}${p.instagram?(daily.blocked?'<span style="color:var(--muted)">🔒 Instagram bloqueado hoje</span>':`<a href="${safe(p.instagram)}" target="_blank" onclick="event.stopPropagation()">📸 Instagram</a>`):(p.instagram_checked_at?'<span style="color:var(--muted)">— Instagram não encontrado</span>':'<span style="color:var(--muted)">🔎 Instagram por verificar</span>')}</div></td><td>${safe(p.sector||'—')}<div style="font-size:12px;color:var(--muted)">${safe(p.email_area||'')}${p.location?' · '+safe(p.location):''}</div></td><td>${priorityPill(p.priority)}</td><td>${statusPill(p.lead_status)}${crmSocialBadge(p)}</td><td>${contactState(p)}</td><td>${safe(crmTemplateName(p))}</td><td>${(()=>{const lp=crmEffectiveLandingPage(p);return lp?safe(lp.title||lp.slug):'—'})()}</td><td>${safe(plan?.label||p.recommended_plan||'—')}</td><td>${p.email_first_sent_at?fmtDateTime(p.email_first_sent_at):(p.email_sent_at?fmtDateTime(p.email_sent_at):'—')}</td><td>${p.email_sent_at?fmtDateTime(p.email_sent_at):'—'}${p.email_sent_at?'<div style="margin-top:5px">'+resendState(p)+'</div>':''}</td><td>${p.follow_up_at?fmtDate(p.follow_up_at):'—'}</td><td><div class="crm-actions"><button class="btn btn-icon" title="Não contactar" onclick="event.stopPropagation();crmOptOut(${p.id},${JSON.stringify(p.company||p.name||'Prospect')})">⛔</button><button class="btn btn-icon" title="Abrir" onclick="event.stopPropagation();openCrmProspect(${p.id})">${svg('edit')}</button></div></td></tr>`}).join('')}</tbody></table>`}</div>`}
+  function renderCrmTable(main){const daily=crmDmDailyInfo(),list=filteredProspects(),atacar=list.filter(p=>p.priority==='atacar').length,ativos=list.filter(p=>['respondeu','interessado','proposta'].includes(p.lead_status)).length,enviados=list.filter(p=>{const rs=String(p.resend_status||'').toLowerCase();return !!p.resend_email_id||['sent','delivered','opened','clicked','delivery_delayed'].includes(rs)}).length;main.innerHTML=`<div class="page-head"><div><div class="eyebrow">Pipeline comercial</div><h1>Prospecção</h1><p class="lede">Encontre o cliente certo, defina a proposta certa e acompanhe tudo sem perder tempo.</p></div><div class="page-head-actions"><button class="btn btn-ghost" onclick="openProspectApproaches()">Abordagens</button><button class="btn btn-ghost" id="crm-validate-pending" onclick="crmValidatePendingEmails()">✓ Validar pendentes</button><button class="btn btn-ghost" id="crm-send-pending" onclick="crmSendPendingEmails()">✉ Enviar lote</button><button class="btn btn-yellow" onclick="openCrmProspect()">${svg('plus')} Novo prospect</button></div></div><div class="crm-kpis"><div class="crm-kpi"><div class="eyebrow">Prospects</div><b>${list.length}</b></div><div class="crm-kpi"><div class="eyebrow">🔥 A atacar</div><b>${atacar}</b></div><div class="crm-kpi"><div class="eyebrow">✉️ Enviados</div><b>${enviados}</b></div><div class="crm-kpi"><div class="eyebrow">Em conversa</div><b>${ativos}</b></div></div>${crmApproachStatsHtml()}<div class="crm-toolbar"><input class="crm-search" id="crm-search" placeholder="Pesquisar empresa, setor, localidade..." value="${safe(crmFilter.q)}" oninput="crmSetFilter('q',this.value)"><select onchange="crmSetFilter('priority',this.value)"><option value="all" ${crmFilter.priority==='all'?'selected':''}>Todas as prioridades</option><option value="atacar" ${crmFilter.priority==='atacar'?'selected':''}>🔥 Atacar</option><option value="possivel" ${crmFilter.priority==='possivel'?'selected':''}>🟡 Possível</option><option value="nao_prioritario" ${crmFilter.priority==='nao_prioritario'?'selected':''}>Não prioritário</option></select><select onchange="crmSetFilter('status',this.value)"><option value="all" ${crmFilter.status==='all'?'selected':''}>Todos</option><option value="falta_contactar" ${crmFilter.status==='falta_contactar'?'selected':''}>Falta contactar</option><option value="contactado" ${crmFilter.status==='contactado'?'selected':''}>Contactados</option><option value="nao_abriu" ${crmFilter.status==='nao_abriu'?'selected':''}>Não abriu</option><option value="email_visto" ${crmFilter.status==='email_visto'?'selected':''}>Email visto</option><option value="nao_respondeu" ${crmFilter.status==='nao_respondeu'?'selected':''}>Não respondeu</option></select><select onchange="crmSetFilter('cta',this.value)"><option value="all" ${crmFilter.cta==='all'?'selected':''}>Todos os CTAs</option><option value="clicado" ${crmFilter.cta==='clicado'?'selected':''}>🔗 CTA clicado</option><option value="por_clicar" ${crmFilter.cta==='por_clicar'?'selected':''}>CTA por clicar</option></select></div>${crmSocialControlHtml()}<div class="card table-card" style="overflow-x:auto">${!list.length?'<div class="empty" style="padding:36px 0">Nenhum prospect com estes filtros.</div>':`<table class="table crm-table"><thead><tr><th>Empresa</th><th>Setor</th><th>Potencial</th><th>Estado</th><th>Contacto</th><th>Abordagem</th><th>Landing Page</th><th>Solução</th><th class="crm-sort" onclick="event.stopPropagation();crmToggleDateSort('first')">1.º envio ${crmDateSortField==='first'&&crmDateSort!=='none'?(crmDateSort==='asc'?'↑':'↓'):''}</th><th class="crm-sort" onclick="event.stopPropagation();crmToggleDateSort('last')">Último envio ${crmDateSortField==='last'&&crmDateSort!=='none'?(crmDateSort==='asc'?'↑':'↓'):''}</th><th>Follow-up</th><th></th></tr></thead><tbody>${list.map(p=>{const plan=getPlan(p);return `<tr class="interactive" onclick="openCrmProspect(${p.id})"><td><strong>${safe(p.company||p.name)}</strong><div style="font-size:12px;color:var(--muted)">${safe(p.email||'')}${p.phone?' · '+safe(p.phone):''}</div><div class="crm-contact-links">${p.website?`<a href="${safe(p.website)}" target="_blank" onclick="event.stopPropagation()">Website</a>`:''}${p.instagram?(daily.blocked?'<span style="color:var(--muted)">🔒 Instagram bloqueado hoje</span>':`<a href="${safe(p.instagram)}" target="_blank" onclick="event.stopPropagation()">📸 Instagram</a>`):(p.instagram_checked_at?'<span style="color:var(--muted)">— Instagram não encontrado</span>':'<span style="color:var(--muted)">🔎 Instagram por verificar</span>')}</div></td><td>${safe(p.sector||'—')}<div style="font-size:12px;color:var(--muted)">${safe(p.email_area||'')}${p.location?' · '+safe(p.location):''}</div></td><td>${priorityPill(p.priority)}</td><td>${statusPill(p.lead_status)}${crmSocialBadge(p)}</td><td>${contactState(p)}</td><td>${safe(crmTemplateName(p))}</td><td>${(()=>{const lp=crmEffectiveLandingPage(p);return lp?safe(lp.title||lp.slug):'—'})()}</td><td>${safe(plan?.label||p.recommended_plan||'—')}</td><td>${p.email_first_sent_at?fmtDateTime(p.email_first_sent_at):(p.email_sent_at?fmtDateTime(p.email_sent_at):'—')}</td><td>${p.email_sent_at?fmtDateTime(p.email_sent_at):'—'}${p.email_sent_at?'<div style="margin-top:5px">'+resendState(p)+'</div>':''}</td><td>${p.follow_up_at?fmtDate(p.follow_up_at):'—'}</td><td><div class="crm-actions"><button class="btn btn-icon" title="Não contactar" onclick="event.stopPropagation();crmOptOut(${p.id},${JSON.stringify(p.company||p.name||'Prospect')})">⛔</button><button class="btn btn-icon" title="Abrir" onclick="event.stopPropagation();openCrmProspect(${p.id})">${svg('edit')}</button></div></td></tr>`}).join('')}</tbody></table>`}</div>`}
   window.viewProspects=async main=>{installStyles();ensureModal();try{await loadProspects();renderCrmTable(main)}catch(e){main.innerHTML=`<div class="empty">Erro: ${safe(e.message)}</div>`}};
   window.crmSetFilter=(key,value)=>{crmFilter[key]=value;renderCrmTable(document.getElementById('main'));if(key==='q'){const el=document.getElementById('crm-search');if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}}}; window.crmSetSocialFilter=value=>{crmSocialFilter=value;renderCrmTable(document.getElementById('main'))};
   window.crmToggleDateSort=(field='last')=>{if(crmDateSortField!==field){crmDateSortField=field;crmDateSort='desc'}else{crmDateSort=crmDateSort==='none'?'desc':crmDateSort==='desc'?'asc':'desc'}renderCrmTable(document.getElementById('main'))};
@@ -756,54 +756,67 @@ set('crm-id',p?.id);set('crm-company',p?.company);set('crm-name',p?.name);set('c
     }
   };
 
+  let crmPendingSendRunning=false;
   window.crmSendPendingEmails=async()=>{
-    const validation=await crmValidatePendingEmails();
-    if(!validation)return;
-    if(!validation.ready_count)return toast('Nenhum prospect está pronto para envio.','cancel');
-
-    let limit;
-    try{limit=await api('/api/crm/prospects/send-limit')}catch(e){return toast(e.message||'Não foi possível consultar o limite de envio.','cancel')}
-    const available=Math.max(0,Number(limit?.daily_remaining||0));
-    if(!available)return toast('O limite diário de envios já foi atingido.','cancel');
-
-    const queue=validation.ready.slice(0,available);
-    const remaining=validation.ready.length-queue.length;
-    const skipped=validation.error_count||0;
-    let msg='Enviar '+queue.length+' email'+(queue.length===1?'':'s')+' validado'+(queue.length===1?'':'s')+'?';
-    msg+='\n\nSó entram nesta fila prospects ainda sem envio e aprovados pela validação final.';
-    if(skipped)msg+='\n\n'+skipped+' prospect'+(skipped===1?'':'s')+' com erro ficam bloqueados.';
-    if(remaining>0)msg+='\n'+remaining+' válido'+(remaining===1?'':'s')+' ficam pendentes por causa do limite diário.';
-    if(!confirm(msg))return;
-
+    if(crmPendingSendRunning)return toast('Já existe um lote em curso.','cancel');
+    crmPendingSendRunning=true;
     const btn=document.getElementById('crm-send-pending');
-    if(btn){btn.disabled=true;btn.dataset.original=btn.textContent}
-    let sent=0,failed=0;
-    for(let i=0;i<queue.length;i++){
-      const p=queue[i];
-      if(btn)btn.textContent='A enviar '+(i+1)+'/'+queue.length+'…';
-      try{
-        await api('/api/crm/prospects/'+p.id+'/send-email',{
-          method:'POST',
-          body:{
-            landing_page_id:Number(crmEffectiveLandingPage(p)?.id||p.landing_page_id||0)||null,
-            email_template_id:Number(p.email_template_id||0)||null
-          }
-        });
-        sent++;
-      }catch(e){
-        failed++;
-        if(String(e?.message||'').toLowerCase().includes('limite'))break;
+    const original=btn?.textContent||'✉ Enviar válidos';
+    if(btn){btn.disabled=true;btn.textContent='A preparar lote…'}
+    try{
+      const validation=await crmValidatePendingEmails();
+      if(!validation)return;
+      if(!validation.ready_count)return toast('Nenhum prospect está pronto para envio.','cancel');
+
+      const limit=await api('/api/crm/prospects/send-limit');
+      const available=Math.max(0,Math.min(Number(limit?.daily_remaining||0),Number(limit?.monthly_remaining||0),validation.ready.length));
+      if(!limit.allowed||!available)return toast('Não há capacidade de envio disponível nos limites diário e mensal.','cancel');
+      const raw=prompt('Quantos emails pretende enviar neste lote?\n\nValidados: '+validation.ready.length+'\nDisponíveis neste momento: '+available+'\nLimite diário restante: '+limit.daily_remaining+'\nLimite mensal restante: '+limit.monthly_remaining+'\n\nIntroduza um número de 1 a '+available+'.',String(Math.min(10,available)));
+      if(raw===null)return;
+      const quantity=Number(String(raw).trim());
+      if(!/^[0-9]+$/.test(String(raw).trim())||!Number.isSafeInteger(quantity)||quantity<1||quantity>available)return toast('Indique um número inteiro entre 1 e '+available+'.','cancel');
+
+      const queue=validation.ready.slice(0,quantity);
+      const skipped=validation.error_count||0;
+      let msg='Confirmar envio de '+queue.length+' email(s)?\n\n'+(validation.ready.length-queue.length)+' contactos válidos ficam fora deste lote.';
+      if(skipped)msg+='\n'+skipped+' contactos com erro ficam bloqueados.';
+      msg+='\n\nO envio é sequencial e para na primeira falha.';
+      if(!confirm(msg))return;
+
+      let sent=0,failed=0,reason='';
+      for(let i=0;i<queue.length;i++){
+        const p=queue[i];
+        if(btn)btn.textContent='A enviar '+(i+1)+'/'+queue.length+'…';
+        try{
+          const result=await api('/api/crm/prospects/'+p.id+'/send-email',{
+            method:'POST',
+            body:{
+              landing_page_id:Number(crmEffectiveLandingPage(p)?.id||p.landing_page_id||0)||null,
+              email_template_id:Number(p.email_template_id||0)||null
+            }
+          });
+          if(result?.resend_status!=='sent')throw new Error('Envio não confirmado: '+(result?.resend_status||'estado desconhecido'));
+          sent++;
+          if(result.send_limit?.allowed===false&&i+1<queue.length){reason='Limite de envio atingido';break}
+        }catch(e){
+          failed++;
+          reason=e.message||'Erro no envio';
+          break;
+        }
+        if(i+1<queue.length)await new Promise(resolve=>setTimeout(resolve,1500));
       }
-      await new Promise(resolve=>setTimeout(resolve,650));
+      const parts=[sent+' enviado(s)',(validation.ready.length-sent)+' não confirmados como enviados'];
+      if(failed)parts.push(failed+' falha(s)');
+      if(skipped)parts.push(skipped+' bloqueado(s) por validação');
+      if(reason)parts.push(reason);
+      toast(parts.join(' · '),failed?'cancel':'check');
+      await loadProspects();
+      renderCrmTable(document.getElementById('main'));
+    }catch(e){toast(e.message||'Não foi possível preparar ou atualizar o lote.','cancel')}
+    finally{
+      crmPendingSendRunning=false;
+      if(btn){btn.disabled=false;btn.textContent=original}
     }
-    if(btn){btn.disabled=false;btn.textContent=btn.dataset.original||'✉ Enviar válidos'}
-    await loadProspects();
-    renderCrmTable(document.getElementById('main'));
-    const parts=[sent+' enviado'+(sent===1?'':'s')];
-    if(failed)parts.push(failed+' falha'+(failed===1?'':'s'));
-    if(skipped)parts.push(skipped+' bloqueado'+(skipped===1?'':'s')+' por validação');
-    if(remaining>0)parts.push(remaining+' ficam pendentes');
-    toast(parts.join(' · '),failed?'cancel':'check');
   };
 
   window.crmOptOut=async(id,company='Prospect')=>{const reason=prompt('Motivo para não voltar a contactar '+company+':','Pedido para sair da lista de distribuição');if(reason===null)return;if(!confirm('Marcar "'+company+'" como NÃO CONTACTAR?\n\nO contacto será removido da prospeção, ficará bloqueado para futuras importações e receberá automaticamente um email de confirmação.'))return;try{const out=await api(`/api/crm/prospects/${id}/do-not-contact`,{method:'POST',body:{reason:String(reason||'').trim()||'Pedido para sair da lista de distribuição'}});crmProspects=crmProspects.filter(p=>Number(p.id)!==Number(id));window.duitCrmProspectsCache=crmProspects;closeCrmProspect();renderCrmTable(document.getElementById('main'));toast(out?.confirmation_email_queued?'Contacto excluído e email de confirmação enviado.':'Contacto excluído. O email de confirmação não ficou confirmado.','check')}catch(e){toast(e.message||'Não foi possível excluir o contacto.','cancel')}};
