@@ -40,15 +40,15 @@ cleanupDeletedProspects();
 // Garante que propostas criadas pelo gerador antigo usam o texto comercial DUIT atual.
 require('./prospect-email-template');
 
-// Aplica a campanha DUIT Design apenas aos prospects novos importados nesta execução.
+// Aplica as predefinições atuais apenas aos prospects novos importados nesta execução.
 try {
   require('./prospect-email-resolver').ensureTable();
-  const lp = prospectDb.prepare("SELECT id FROM landing_pages WHERE slug='duit-design' AND is_active=1").get();
-  const tpl = prospectDb.prepare("SELECT id FROM prospect_email_templates WHERE name=? AND is_active=1 ORDER BY id LIMIT 1").get('DUIT Design — O seu designer');
-  if (!lp || !tpl) throw new Error('Campanha DUIT Design ativa não encontrada');
+  const lp = prospectDb.prepare("SELECT id FROM landing_pages WHERE is_default=1 AND is_active=1 AND slug<>'site-duit' ORDER BY id LIMIT 1").get();
+  const tpl = prospectDb.prepare("SELECT id FROM prospect_email_templates WHERE is_default=1 AND is_active=1 ORDER BY id LIMIT 1").get();
+  if (!lp || !tpl) throw new Error('Abordagem ou Landing Page predefinida ativa não encontrada');
   const rows = prospectDb.prepare("SELECT c.user_id FROM prospect_crm c JOIN users u ON u.id=c.user_id WHERE u.is_prospect=1 AND c.lead_status='por_contactar'").all();
   const update = prospectDb.prepare("UPDATE prospect_crm SET landing_page_id=?,email_template_id=?,updated_at=datetime('now') WHERE user_id=? AND lead_status='por_contactar'");
   let count=0;
   prospectDb.transaction(()=>{for(const row of rows) if(!existingProspectIds.has(row.user_id)) count+=update.run(lp.id,tpl.id,row.user_id).changes;})();
-  console.log('[crm] DUIT Design nos novos prospects:',count);
-} catch(e) { console.warn('[crm] DUIT Design novos prospects:',e.message); }
+  console.log('[crm] Predefinições nos novos prospects:',count);
+} catch(e) { console.warn('[crm] Predefinições novos prospects:',e.message); }
