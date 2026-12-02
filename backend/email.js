@@ -286,7 +286,7 @@ const T = {
   designPriceConfirmation: (name) => {
     const first = String(name || '').trim().split(/\s+/)[0] || '';
     const greeting = 'Olá' + (first ? ' ' + first : '') + ',';
-    const subject = 'O seu designer por 120 €/mês — DUIT Design';
+    const subject = 'O seu designer por 120 €/mês + IVA — DUIT Design';
     const ctaUrl = 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design');
     const benefits = [
       ['Um único valor mensal', 'Sem packs de horas, orçamentos individuais ou pagamentos por cada trabalho abrangido pelo acompanhamento.'],
@@ -300,7 +300,7 @@ const T = {
     const close = 'Quer avançar ou esclarecer alguma dúvida? Responda a este email. Vamos conversar sobre a sua marca, sem compromisso.';
     const body = [
       greeting, '', intro, '',
-      '120 € / mês — um único valor mensal fixo.',
+      '120 € / mês + IVA à taxa legal em vigor — um único valor mensal fixo.',
       'O que está incluído:', '',
       ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
       '', scope, '', close, '',
@@ -311,6 +311,7 @@ const T = {
       <tr><td style="padding:24px;color:#0a0a0a;">
         <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">O seu designer. Um único valor.</div>
         <div style="font-size:44px;font-weight:800;line-height:1.15;margin:7px 0;">120 € <span style="font-size:16px;font-weight:600;">/ mês</span></div>
+        <div style="font-size:13px;font-weight:600;line-height:1.5;margin:0 0 8px;">Acresce IVA à taxa legal em vigor.</div>
         <div style="font-size:14px;line-height:1.5;">Sem contar horas. Sem pedir orçamentos para cada trabalho incluído.</div>
       </td></tr></table>`;
     const benefitRows = benefits.map(([heading, detail]) =>
