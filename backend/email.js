@@ -282,6 +282,57 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
 
 /* ---------- Templates (tratamento formal — você) ---------- */
 const T = {
+
+  designPriceConfirmation: (name) => {
+    const first = String(name || '').trim().split(/\s+/)[0] || '';
+    const greeting = 'Olá' + (first ? ' ' + first : '') + ',';
+    const subject = 'O seu designer por 120 €/mês — DUIT Design';
+    const ctaUrl = 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design');
+    const benefits = [
+      ['Um único valor mensal', 'Sem packs de horas, orçamentos individuais ou pagamentos por cada trabalho abrangido pelo acompanhamento.'],
+      ['Um designer que conhece a sua marca', 'Contacto direto comigo e continuidade na sua comunicação visual.'],
+      ['Design para o dia a dia da empresa', 'Publicações, flyers, cartazes, banners e outros materiais gráficos para digital e impressão.'],
+      ['Das suas ideias ao trabalho final', 'Criação de raiz ou melhoria dos materiais que já produz, incluindo com IA ou Canva.'],
+      ['Tudo organizado num só lugar', 'Pedidos, acompanhamento, aprovações e ficheiros no portal DUIT.']
+    ];
+    const scope = 'O serviço destina-se às necessidades gráficas correntes da empresa. Os prazos são acordados em cada pedido; projetos de grande dimensão ou fora do âmbito habitual são avaliados antes de avançar.';
+    const intro = 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
+    const close = 'Quer avançar ou esclarecer alguma dúvida? Responda a este email. Vamos conversar sobre a sua marca, sem compromisso.';
+    const body = [
+      greeting, '', intro, '',
+      '120 € / mês — um único valor mensal fixo.',
+      'O que está incluído:', '',
+      ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
+      '', scope, '', close, '',
+      'Tem um negócio para gerir. Do design trato eu.', '',
+      'Cumprimentos,', 'Nuno · DUIT', 'info@duit.pt'
+    ].join('\n');
+    const priceCard = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffd60a" style="background:#ffd60a;border-radius:12px;">
+      <tr><td style="padding:24px;color:#0a0a0a;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">O seu designer. Um único valor.</div>
+        <div style="font-size:44px;font-weight:800;line-height:1.15;margin:7px 0;">120 € <span style="font-size:16px;font-weight:600;">/ mês</span></div>
+        <div style="font-size:14px;line-height:1.5;">Sem contar horas. Sem pedir orçamentos para cada trabalho incluído.</div>
+      </td></tr></table>`;
+    const benefitRows = benefits.map(([heading, detail]) =>
+      `<tr><td width="24" valign="top" style="padding:11px 8px 11px 0;color:#8b7200;font-weight:800;font-size:17px;">✓</td><td valign="top" style="padding:11px 0;border-bottom:1px solid #ece9e2;font-size:14px;line-height:1.5;color:#555;"><strong style="display:block;color:#111;font-size:15px;margin-bottom:3px;">${escapeHtml(heading)}</strong>${escapeHtml(detail)}</td></tr>`
+    ).join('');
+    const html = layout({
+      eyebrow: 'DUIT Design',
+      title: 'Tem um negócio para gerir. Do design trato eu.',
+      greeting,
+      paragraphs: [
+        intro,
+        priceCard,
+        '<strong style="font-size:19px;color:#111;">O que ganha com a DUIT Design?</strong><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + benefitRows + '</table>',
+        '<span style="font-size:12px;color:#6b6761;line-height:1.5;">' + escapeHtml(scope) + '</span>',
+        close
+      ],
+      ctaLabel: 'Quero ter o meu designer →',
+      ctaUrl
+    });
+    return { subject, body, html };
+  },
+
   designLeadConfirmation: (name, lpLabel='DUIT Design') => {
     const first=String(name||'').trim().split(/\s+/)[0]||'';
     const label=String(lpLabel||'DUIT Design').trim();
