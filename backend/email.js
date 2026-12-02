@@ -297,7 +297,7 @@ const T = {
     ];
     const scope = 'O serviço destina-se às necessidades gráficas correntes da empresa. Os prazos são acordados em cada pedido; projetos de grande dimensão ou fora do âmbito habitual são avaliados antes de avançar.';
     const intro = 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
-    const close = 'Quer avançar? Confirme o seu interesse através do botão abaixo. Se tiver dúvidas, responda a este email. Vamos conversar sobre a sua marca, sem compromisso.';
+    const close = /^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o seu interesse ou esclarecer dúvidas, sem compromisso.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.';
     const body = [
       greeting, '', intro, '',
       '120 € / mês + IVA à taxa legal em vigor — um único valor mensal fixo.',
