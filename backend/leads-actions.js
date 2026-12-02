@@ -14,6 +14,7 @@ module.exports=function(app){
       SELECT u.id user_id,u.name,u.company,u.email,u.phone,u.prospect_portal_active,u.prospect_portal_activated_at,
              lp.title landing_page,lp.slug landing_page_slug,
              ll.created_at lead_at,ll.utm_source,ll.utm_medium,ll.utm_campaign,ll.source_type,ll.message lead_message,ll.plan lead_plan,
+             di.design_requested_at,di.design_confirmed_at,
              c.recommended_plan,c.monthly_value,c.notes,c.landing_page_id,
              c.email_first_sent_at,c.email_sent_at,c.email_first_opened_at,c.email_last_opened_at,
              COALESCE(c.email_open_count,0) email_open_count,
@@ -29,6 +30,13 @@ module.exports=function(app){
       LEFT JOIN prospect_crm c ON c.user_id=u.id
       LEFT JOIN landing_page_leads ll ON ll.id=(SELECT x.id FROM landing_page_leads x JOIN landing_pages xp ON xp.id=x.landing_page_id WHERE x.user_id=u.id AND COALESCE(xp.slug,'')<>'duit-start' ORDER BY datetime(x.created_at) DESC,x.id DESC LIMIT 1)
       LEFT JOIN landing_pages lp ON lp.id=COALESCE(ll.landing_page_id,c.landing_page_id)
+      LEFT JOIN (
+        SELECT dl.user_id,MAX(dl.created_at) design_requested_at,MAX(dl.continued_at) design_confirmed_at
+        FROM landing_page_leads dl
+        JOIN landing_pages dp ON dp.id=dl.landing_page_id
+        WHERE dp.slug='duit-design' AND dl.user_id IS NOT NULL
+        GROUP BY dl.user_id
+      ) di ON di.user_id=u.id
       LEFT JOIN crm_lead_state ls ON ls.user_id=u.id
       WHERE (
         ll.id IS NOT NULL
@@ -38,7 +46,7 @@ module.exports=function(app){
           AND COALESCE(lp.slug,'')<>'duit-start'
         )
       )
-      ORDER BY datetime(COALESCE(ll.created_at,c.outreach_question_at,c.outreach_responded_at,c.updated_at)) DESC,u.id DESC
+      ORDER BY MAX(COALESCE(datetime(di.design_confirmed_at),''),COALESCE(datetime(COALESCE(ll.created_at,c.outreach_question_at,c.outreach_responded_at,c.updated_at)),'')) DESC,u.id DESC
     `).all();
     res.json(rows);
   });
