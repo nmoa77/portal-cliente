@@ -162,11 +162,9 @@ body{padding-bottom:90px}.design-sticky{position:fixed;bottom:0;left:0;right:0;z
       <h1>Tem um negócio para gerir.<br><span class="mark">Do design trato eu.</span></h1>
       <p class="lead">Tenha o seu designer gráfico por <strong>um único valor mensal.</strong> Sem contar horas, sem pedir orçamentos e sem pagar por cada trabalho.</p>
       <form class="hero-quick-form" id="designQuickForm">
-        <input name="name" placeholder="Nome *" required>
-        <input name="phone" placeholder="Telefone *" required>
-        <input class="hero-email" type="email" name="email" placeholder="Email *" required>
-        <input type="hidden" name="company" value="">
-        <input type="hidden" name="message" value="Pedido rápido através do topo da LP DUIT Design">
+        <input name="name" placeholder="Nome *" autocomplete="name" required>
+        <input type="email" name="email" placeholder="Email *" autocomplete="email" required>
+        <input class="hero-email" type="tel" name="phone" placeholder="Telefone *" autocomplete="tel" required>
         <button class="hero-submit" type="submit">Quero saber o valor →</button>
         <div class="hero-quick-note">Deixe o seu contacto para conhecer o valor mensal. Sem compromisso. Consulte a <a href="/politica-privacidade.html">Política de Privacidade</a>.</div>
       </form>
@@ -272,11 +270,9 @@ body{padding-bottom:90px}.design-sticky{position:fixed;bottom:0;left:0;right:0;z
     <h2>Quanto custa ter o seu designer?</h2>
     <p>Deixe o seu contacto para conhecer o valor mensal e saber o que está incluído. Sem compromisso.</p>
     <form id="designForm"><div class="grid">
-      <input name="name" placeholder="Nome *" required>
-      <input name="company" placeholder="Empresa">
-      <input type="email" name="email" placeholder="Email *" required>
-      <input name="phone" placeholder="Telefone *" required>
-      <textarea class="full" name="message" placeholder="Que tipo de trabalhos costuma precisar? (opcional)"></textarea>
+      <input name="name" placeholder="Nome *" autocomplete="name" required>
+      <input type="email" name="email" placeholder="Email *" autocomplete="email" required>
+      <input class="full" type="tel" name="phone" placeholder="Telefone *" autocomplete="tel" required>
       <button class="submit full" type="submit">Quero saber o valor →</button>
     </div><div class="note">Ao enviar aceita o tratamento dos dados para resposta ao seu pedido. Consulte a <a href="/politica-privacidade.html">Política de Privacidade</a>.</div></form>
     <div class="thanks" id="thanks"><b>Recebido ✓</b><p>Obrigado. Já tenho os seus dados e entrarei em contacto consigo.</p></div>
