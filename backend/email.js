@@ -283,11 +283,11 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
 /* ---------- Templates (tratamento formal — você) ---------- */
 const T = {
 
-  designPriceConfirmation: (name) => {
+  designPriceConfirmation: (name, interestToken = '') => {
     const first = String(name || '').trim().split(/\s+/)[0] || '';
     const greeting = 'Olá' + (first ? ' ' + first : '') + ',';
     const subject = 'O seu designer por 120 €/mês + IVA — DUIT Design';
-    const ctaUrl = 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design');
+    const ctaUrl = /^[a-f0-9]{48}$/.test(interestToken) ? PORTAL_URL + '/duit-design-interesse.html?token=' + encodeURIComponent(interestToken) : 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design');
     const benefits = [
       ['Um único valor mensal', 'Sem packs de horas, orçamentos individuais ou pagamentos por cada trabalho abrangido pelo acompanhamento.'],
       ['Um designer que conhece a sua marca', 'Contacto direto comigo e continuidade na sua comunicação visual.'],
@@ -297,13 +297,13 @@ const T = {
     ];
     const scope = 'O serviço destina-se às necessidades gráficas correntes da empresa. Os prazos são acordados em cada pedido; projetos de grande dimensão ou fora do âmbito habitual são avaliados antes de avançar.';
     const intro = 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
-    const close = 'Quer avançar ou esclarecer alguma dúvida? Responda a este email. Vamos conversar sobre a sua marca, sem compromisso.';
+    const close = 'Quer avançar? Confirme o seu interesse através do botão abaixo. Se tiver dúvidas, responda a este email. Vamos conversar sobre a sua marca, sem compromisso.';
     const body = [
       greeting, '', intro, '',
       '120 € / mês + IVA à taxa legal em vigor — um único valor mensal fixo.',
       'O que está incluído:', '',
       ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
-      '', scope, '', close, '',
+      '', scope, '', close, '', 'Quero ter o meu designer: ' + ctaUrl, '',
       'Tem um negócio para gerir. Do design trato eu.', '',
       'Cumprimentos,', 'Nuno · DUIT', 'info@duit.pt'
     ].join('\n');
