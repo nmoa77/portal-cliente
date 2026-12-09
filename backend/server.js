@@ -351,12 +351,12 @@ app.get('/api/stats', requireAdmin, (req, res) => {
       SELECT COUNT(*) c
         FROM users u
         JOIN prospect_crm pc ON pc.user_id=u.id
-       WHERE u.role='client'
-         AND u.is_prospect=1
+       WHERE u.is_prospect=1
+         AND pc.lead_status='por_contactar'
          AND pc.email_sent_at IS NULL
-         AND pc.resend_email_id IS NULL
-         AND COALESCE(lower(pc.resend_status),'') NOT IN
-             ('sent','delivered','opened','clicked','delivery_delayed','failed','bounced','complained','suppressed')
+         AND pc.email_first_sent_at IS NULL
+         AND COALESCE(pc.email_send_count,0)=0
+         AND u.email IS NOT NULL AND TRIM(u.email)<>''
     `).get().c;
   } catch (_) { prospectsToSend = 0; }
   // Anúncios ativos (dentro do intervalo de datas, se definido)
