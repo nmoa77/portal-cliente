@@ -15,6 +15,8 @@ module.exports=function(app){
              lp.title landing_page,lp.slug landing_page_slug,
              ll.created_at lead_at,ll.utm_source,ll.utm_medium,ll.utm_campaign,ll.source_type,ll.message lead_message,ll.plan lead_plan,
              di.design_requested_at,di.design_confirmed_at,
+             ll.design_email_status,ll.design_email_sent_at,ll.design_email_opened_at,ll.design_email_clicked_at,
+             CASE WHEN ll.design_email_tracking_token IS NOT NULL THEN 1 ELSE 0 END design_email_tracking_available,
              c.recommended_plan,c.monthly_value,c.notes,c.landing_page_id,
              c.email_first_sent_at,c.email_sent_at,c.email_first_opened_at,c.email_last_opened_at,
              COALESCE(c.email_open_count,0) email_open_count,

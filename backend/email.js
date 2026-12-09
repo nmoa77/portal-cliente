@@ -283,11 +283,12 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
 /* ---------- Templates (tratamento formal — você) ---------- */
 const T = {
 
-  designPriceConfirmation: (name, interestToken = '') => {
+  designPriceConfirmation: (name, interestToken = '', emailTrackingToken = '') => {
     const first = String(name || '').trim().split(/\s+/)[0] || '';
     const greeting = 'Olá' + (first ? ' ' + first : '') + ',';
     const subject = 'O seu designer por 120 €/mês + IVA — DUIT Design';
-    const ctaUrl = /^[a-f0-9]{48}$/.test(interestToken) ? PORTAL_URL + '/duit-design-interesse.html?token=' + encodeURIComponent(interestToken) : 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design');
+    const trackPriceEmail = /^[a-f0-9]{48}$/.test(interestToken) && /^[a-f0-9]{48}$/.test(emailTrackingToken);
+    const ctaUrl = trackPriceEmail ? PORTAL_URL + '/api/public/duit-design-email-click/' + encodeURIComponent(emailTrackingToken) : (/^[a-f0-9]{48}$/.test(interestToken) ? PORTAL_URL + '/duit-design-interesse.html?token=' + encodeURIComponent(interestToken) : 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design'));
     const benefits = [
       ['Um único valor mensal', 'Sem packs de horas, orçamentos individuais ou pagamentos por cada trabalho abrangido pelo acompanhamento.'],
       ['Um designer que conhece a sua marca', 'Contacto direto comigo e continuidade na sua comunicação visual.'],
@@ -331,7 +332,9 @@ const T = {
       ctaLabel: 'Quero ter o meu designer →',
       ctaUrl
     });
-    return { subject, body, html };
+    const pixel = trackPriceEmail ? '<img src="'+PORTAL_URL+'/api/public/duit-design-email-open/'+encodeURIComponent(emailTrackingToken)+'.gif" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">' : '';
+    const trackedHtml = pixel ? (/<\/body>/i.test(html) ? html.replace(/<\/body>/i, pixel+'</body>') : html+pixel) : html;
+    return { subject, body, html:trackedHtml };
   },
 
   designLeadConfirmation: (name, lpLabel='DUIT Design') => {
