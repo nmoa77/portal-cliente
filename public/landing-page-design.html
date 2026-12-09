@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DUIT Design — Tem um negócio para gerir. Do design trato eu.</title>
+<title>DUIT Design — O seu designer. Um único valor mensal.</title>
 <meta name="description" content="Tenha o seu designer gráfico por um único valor mensal. Poupe tempo, mantenha a identidade da sua marca e acompanhe os trabalhos diretamente na DUIT.">
 <style>
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;line-height:1.55}.w{max-width:1180px;margin:auto;padding:0 24px}.nav{height:72px;display:flex;align-items:center;justify-content:space-between}.nav img{width:142px;height:auto;display:block}.btn{display:inline-flex;align-items:center;justify-content:center;background:#ffd200;color:#111;border:0;border-radius:10px;padding:14px 21px;font-weight:900;text-decoration:none;cursor:pointer}.btn.dark{background:#111;color:#fff}.hero{min-height:auto;display:flex;align-items:center;background:#f5f4ef;overflow:visible;padding:8px 0 0}.hero-grid{display:grid;grid-template-columns:1.02fr .98fr;align-items:end;gap:18px;min-height:auto}.ey{font-size:11px;font-weight:900;letter-spacing:.15em;text-transform:uppercase;color:#8c7700}.hero h1{font-size:clamp(54px,6.8vw,92px);line-height:.91;letter-spacing:-.06em;margin:10px 0 20px;max-width:760px;margin-left:auto}.hero-copy{text-align:right;align-self:center}.hero-copy .ey{text-align:right}.hero h1 .mark{display:inline;box-shadow:inset 0 -.18em 0 #ffd200}.hero .lead{font-size:20px;max-width:610px;color:#555;margin-left:auto}.hero-actions{display:flex;align-items:center;justify-content:flex-end;gap:14px;flex-wrap:wrap;margin-top:22px}.hero-quick-form{width:min(100%,520px);margin:22px 0 0 auto;display:grid;grid-template-columns:1fr 1fr;gap:10px}.hero-quick-form input{width:100%;padding:13px 14px;border:1px solid #d8d3c8;border-radius:9px;background:#fff;color:#111;font:inherit}.hero-quick-form .hero-email{grid-column:1/-1}.hero-quick-form .hero-submit{grid-column:1/-1;border:0;border-radius:9px;background:#ffd200;color:#111;padding:14px 18px;font-weight:900;cursor:pointer}.hero-quick-note{grid-column:1/-1;font-size:11px;color:#777;text-align:right;margin-top:-2px}.hero-quick-note a{color:#777}.hero-quick-success{display:none;margin:18px 0 0 auto;max-width:520px;padding:16px 18px;border-radius:12px;background:#fff;border:1px solid #ddd6c8;text-align:left;font-size:14px}.micro{font-size:12px;color:#777;max-width:520px;text-align:right}.portrait{height:640px;min-height:0;position:relative;display:flex;align-items:flex-end;justify-content:flex-end;overflow:hidden}
@@ -151,16 +151,47 @@ body{padding-bottom:90px}.design-sticky{position:fixed;bottom:0;left:0;right:0;z
 @media(min-width:901px){.hero .lead{max-width:500px}}
 @media(max-width:900px){.hero h1{font-size:clamp(37px,8.5vw,57px)}}
 @media(max-width:650px){#sem-contratar{padding:44px 0}.value-compare{grid-template-columns:1fr;gap:12px;margin-top:24px}.value-card{padding:22px}.value-close{margin-top:24px}.value-close .btn{max-width:100%;text-align:center}.hero h1{font-size:clamp(35px,8.8vw,48px)}}
+</style><style>
+/* DUIT Design — typographic hero, no portrait or portfolio. */
+.hero.hero-no-portrait{background:#fff;padding:56px 0 64px;min-height:0;overflow:visible}
+.hero-no-portrait .hero-grid{display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,.86fr);align-items:center;gap:clamp(28px,5vw,72px);width:100%;padding:0 24px}
+.hero-no-portrait .hero-copy{padding:0;text-align:left;min-width:0}
+.hero-no-portrait .hero-copy .ey{text-align:left;color:#645a34}
+.hero-no-portrait h1{font-size:clamp(42px,5.2vw,72px);line-height:1.04;letter-spacing:-.052em;margin:15px 0 22px;max-width:680px}
+.hero-no-portrait .hero-copy .mark{box-shadow:inset 0 -.19em #ffd200;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.hero-no-portrait .lead{font-size:clamp(18px,1.8vw,22px);line-height:1.5;margin:0 0 22px;max-width:560px;color:#444}
+.hero-benefits{display:grid;gap:8px;font-size:16px;line-height:1.45}
+.hero-benefits span{display:flex;align-items:baseline;gap:10px}
+.hero-benefits span:before{content:"✓";font-weight:900;color:#111;background:#ffd200;width:21px;height:21px;line-height:21px;text-align:center;flex:0 0 21px;border-radius:50%;font-size:12px}
+.hero-fixed-value{font-size:15px;color:#555;margin:24px 0 0;max-width:500px}
+.hero-fixed-value strong{color:#111}
+.hero-contact-card{min-width:0;background:#f5f4ef;border-radius:20px;padding:clamp(24px,3vw,38px);box-shadow:0 10px 40px #0000000b}
+.hero-contact-card .ey{color:#645a34}
+.hero-contact-card h2{font-size:clamp(27px,3vw,39px);line-height:1.12;letter-spacing:-.035em;margin:12px 0 10px}
+.hero-contact-card>p{font-size:15px;color:#555;margin:0}
+.hero-contact-card .hero-quick-form{display:grid;grid-template-columns:minmax(0,1fr);margin:22px 0 0;width:100%;gap:10px}
+.hero-contact-card .hero-quick-form input,.hero-contact-card .hero-submit,.hero-contact-card .hero-quick-note{grid-column:1/-1}
+.hero-contact-card .hero-quick-note{text-align:left;line-height:1.5}
+.hero-contact-card .hero-quick-success{margin-left:0}
+@media(max-width:900px){.hero.hero-no-portrait{padding:36px 0 44px}.hero-no-portrait .hero-grid{grid-template-columns:minmax(0,1fr);gap:30px;max-width:720px}.hero-no-portrait h1{font-size:clamp(37px,7vw,56px)}}
+@media(max-width:560px){.hero.hero-no-portrait{padding:26px 0 34px}.hero-no-portrait .hero-grid{padding:0 20px;gap:24px}.hero-no-portrait h1{font-size:clamp(36px,9vw,47px);margin:12px 0 16px}.hero-no-portrait .lead{font-size:18px;margin-bottom:18px}.hero-contact-card{padding:22px;border-radius:16px}.hero-fixed-value{margin-top:18px}}
 </style></head>
 <body>
 <div class="w"><nav class="nav"><a href="https://www.duit.pt"><img src="/logo-proposta.png" alt="DUIT"></a><a class="btn" href="#quero-saber" data-cta="nav">Saiba o valor →</a></nav></div>
 
-<section class="hero">
+<section class="hero hero-no-portrait" aria-labelledby="designHeroTitle">
   <div class="w hero-grid">
     <div class="hero-copy">
-      <div class="ey">Nuno · Designer Gráfico · DUIT</div>
-      <h1>Tem um negócio para gerir.<br><span class="mark">Do design trato eu.</span></h1>
-      <p class="lead">Tenha o seu designer gráfico por <strong>um único valor mensal.</strong> Sem contar horas, sem pedir orçamentos e sem pagar por cada trabalho.</p>
+      <div class="ey">DUIT Design · Design gráfico</div>
+      <h1 id="designHeroTitle">O seu designer.<br><span class="mark">Um único valor mensal.</span></h1>
+      <p class="lead">Tem um negócio para gerir. Do design trato eu.</p>
+      <div class="hero-benefits"><span>Sem contar horas.</span><span>Sem pedir orçamentos.</span><span>Sem pagar por cada trabalho.</span></div>
+      <p class="hero-fixed-value">Num mês precisa de muito. Noutro, de pouco. <strong>O valor mantém-se.</strong></p>
+    </div>
+    <div class="hero-contact-card" aria-labelledby="heroContactTitle">
+      <div class="ey">Vamos trabalhar juntos?</div>
+      <h2 id="heroContactTitle">Quanto custa ter o seu designer?</h2>
+      <p>Deixe o seu contacto para conhecer o valor mensal.</p>
       <form class="hero-quick-form" id="designQuickForm">
         <input name="name" placeholder="Nome *" autocomplete="name" required>
         <input type="email" name="email" placeholder="Email *" autocomplete="email" required>
@@ -169,9 +200,6 @@ body{padding-bottom:90px}.design-sticky{position:fixed;bottom:0;left:0;right:0;z
         <div class="hero-quick-note">Deixe o seu contacto para conhecer o valor mensal. Sem compromisso. Consulte a <a href="/politica-privacidade.html">Política de Privacidade</a>.</div>
       </form>
       <div class="hero-quick-success" id="quickThanks"><strong>Recebido ✓</strong><br>Obrigado. Entrarei em contacto consigo.</div>
-    </div>
-    <div class="portrait" aria-label="Nuno Alho, designer gráfico">
-      <div class="portrait-photo"><img src="/nuno-hero.png" alt="Nuno Alho — Designer Gráfico DUIT"></div>
     </div>
   </div>
 </section>
@@ -198,20 +226,7 @@ body{padding-bottom:90px}.design-sticky{position:fixed;bottom:0;left:0;right:0;z
   </div>
 </section>
 
-<section class="section soft reveal" id="trabalhos">
-  <div class="w">
-    <div class="head"><div class="ey">Trabalho real</div><h2>Trabalho que fala por si.</h2><p>Do design gráfico à comunicação digital, cada projeto é pensado para a marca e para o contexto em que será utilizado.</p></div>
-    <div class="portfolio">
-      <figure class="work"><img loading="lazy" src="/portfolio/dg2.webp" alt="Trabalho de design gráfico DUIT"><figcaption class="work-label">Design gráfico</figcaption></figure>
-      <figure class="work"><img loading="lazy" src="/portfolio/web2.webp" alt="Projeto web DUIT"><figcaption class="work-label">Web design</figcaption></figure>
-      <figure class="work"><img loading="lazy" src="/portfolio/banner_portfolio.webp" alt="Trabalho de comunicação DUIT"><figcaption class="work-label">Comunicação</figcaption></figure>
-      <figure class="work"><img loading="lazy" src="/portfolio/dg.webp" alt="Trabalho de design gráfico DUIT"><figcaption class="work-label">Design gráfico</figcaption></figure>
-      <figure class="work"><img loading="lazy" src="/portfolio/web.webp" alt="Projeto web DUIT"><figcaption class="work-label">Web design</figcaption></figure>
-      <figure class="work"><img loading="lazy" src="/portfolio/dg3.webp" alt="Trabalho de design gráfico DUIT"><figcaption class="work-label">Design gráfico</figcaption></figure>
-    </div>
 
-  </div>
-</section>
 
 <section class="section dark reveal" id="sem-contratar">
   <div class="w">
