@@ -89,7 +89,7 @@ app.post('/api/public/duit-design-interest/:token',(q,r)=>{
    const updated=db.prepare("UPDATE landing_page_leads SET continued_at=datetime('now'),design_offer_accepted_at=datetime('now'),design_offer_version=?,design_offer_terms=? WHERE id=? AND continued_at IS NULL").run("duit-design-30-first-month-2-months-v1","Aceito a oferta de 30% de desconto no primeiro mês (84 € + IVA), com compromisso mínimo de dois meses de serviço após a adesão. O segundo mês e os seguintes têm o valor de 120 €/mês + IVA.",lead.id);
    if(!updated.changes)return {lead,changed:false};
    const nowLabel=db.prepare("SELECT strftime('%d/%m/%Y %H:%M','now','localtime') d").get().d;
-   const note='['+nowLabel+'] DUIT Design · INTERESSE CONFIRMADO · Aceitou a oferta de 30% no primeiro mês (84 € + IVA), compromisso mínimo de dois meses após adesão, segundo mês e seguintes 120 €/mês + IVA. Total mínimo 204 € + IVA. Contactar para formalizar; sem ativação ou pagamento automático.';
+   const note='['+nowLabel+'] DUIT Design · INTERESSE CONFIRMADO · Aceitou a oferta de 30% no primeiro mês (84 € + IVA), compromisso mínimo de dois meses após adesão, segundo mês e seguintes 120 €/mês + IVA. Contactar para formalizar; sem ativação ou pagamento automático.';
    db.prepare("UPDATE prospect_crm SET lead_status='interessado',priority='atacar',notes=CASE WHEN notes IS NULL OR notes='' THEN ? ELSE notes||char(10)||? END,updated_at=datetime('now') WHERE user_id=? AND EXISTS (SELECT 1 FROM users WHERE id=? AND is_prospect=1)").run(note,note,lead.user_id,lead.user_id);
    db.prepare("INSERT INTO landing_page_events(landing_page_id,event,utm_source,utm_medium,utm_campaign) VALUES(?,'design_interest_confirmed',?,?,?)").run(lead.landing_page_id,lead.utm_source||'',lead.utm_medium||'',lead.utm_campaign||'');
    return {lead,changed:true};
@@ -99,7 +99,7 @@ app.post('/api/public/duit-design-interest/:token',(q,r)=>{
   if(result.changed){
    const l=result.lead,adminUrl=(process.env.PORTAL_URL||'https://cliente.duit.pt').replace(/\/+$/,'')+'/admin.html';
    const subject='Interesse confirmado — DUIT Design · '+String(l.name||'').replace(/[\r\n]/g,' ');
-   const body=['O contacto confirmou interesse e aceitou a oferta de 30% no primeiro mês: 84 € + IVA; segundo mês e seguintes: 120 €/mês + IVA. Compromisso mínimo de dois meses após adesão. Total mínimo: 204 € + IVA.','','Nome: '+l.name,'Email: '+l.email,'Telefone: '+(l.phone||'—'),'','Contactar para combinar os próximos passos. Não foi criada uma subscrição.','Abrir backoffice: '+adminUrl].join('\n');
+   const body=['O contacto confirmou interesse e aceitou a oferta de 30% no primeiro mês: 84 € + IVA; segundo mês e seguintes: 120 €/mês + IVA. Compromisso mínimo de dois meses após adesão.','','Nome: '+l.name,'Email: '+l.email,'Telefone: '+(l.phone||'—'),'','Contactar para combinar os próximos passos. Não foi criada uma subscrição.','Abrir backoffice: '+adminUrl].join('\n');
    Promise.resolve(deliver(db,{to:'info@duit.pt',subject,body,kind:'duit_design_interest_confirmed',force:true})).catch(e=>console.warn('[lp-design] aviso interesse:',e.message));
   }
   r.json({ok:true,confirmed:true,offerAccepted:result.changed||!!result.lead.design_offer_accepted_at});

@@ -304,7 +304,6 @@ const T = {
       'Oferta de adesão: 30% de desconto no primeiro mês.',
       'Primeiro mês: 84 € + IVA (em vez de 120 €).',
       'Compromisso mínimo de dois meses. Segundo mês e seguintes: 120 €/mês + IVA.',
-      'Total mínimo dos dois meses: 204 € + IVA. Poupa 36 € + IVA.',
       'O que está incluído:', '',
       ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
       '', scope, '', close, '', 'Quero ter o meu designer: ' + ctaUrl, '',
@@ -315,8 +314,8 @@ const T = {
       <tr><td style="padding:24px;color:#0a0a0a;">
         <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Oferta de adesão · 30% de desconto</div>
         <div style="font-size:44px;font-weight:800;line-height:1.15;margin:7px 0;">84 € <span style="font-size:16px;font-weight:600;">no primeiro mês</span></div>
-        <div style="font-size:15px;margin-bottom:8px;"><s>120 €</s> · Poupe 36 € no primeiro mês.</div>
-        <div style="font-size:14px;line-height:1.5;margin:0 0 8px;"><strong>Compromisso mínimo de dois meses.</strong> Segundo mês e seguintes: 120 €/mês. Total mínimo dos dois meses: 204 €.</div>
+        <div style="font-size:15px;margin-bottom:8px;"><s>120 €</s></div>
+        <div style="font-size:14px;line-height:1.5;margin:0 0 8px;"><strong>Compromisso mínimo de dois meses.</strong> A partir do segundo mês: 120 €/mês.</div>
         <div style="font-size:12px;line-height:1.5;margin:0 0 8px;">Todos os valores acrescem de IVA à taxa legal em vigor.</div>
         <div style="font-size:14px;line-height:1.5;">Sem contar horas. Sem pedir orçamentos para cada trabalho incluído.</div>
       </td></tr></table>`;
