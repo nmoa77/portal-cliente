@@ -286,7 +286,7 @@ const T = {
   designPriceConfirmation: (name, interestToken = '', emailTrackingToken = '') => {
     const first = String(name || '').trim().split(/\s+/)[0] || '';
     const greeting = 'Olá' + (first ? ' ' + first : '') + ',';
-    const subject = 'O seu designer por 120 €/mês + IVA — DUIT Design';
+    const subject = 'DUIT Design — 30% de desconto no primeiro mês';
     const trackPriceEmail = /^[a-f0-9]{48}$/.test(interestToken) && /^[a-f0-9]{48}$/.test(emailTrackingToken);
     const ctaUrl = trackPriceEmail ? PORTAL_URL + '/api/public/duit-design-email-click/' + encodeURIComponent(emailTrackingToken) : (/^[a-f0-9]{48}$/.test(interestToken) ? PORTAL_URL + '/duit-design-interesse.html?token=' + encodeURIComponent(interestToken) : 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design'));
     const benefits = [
@@ -298,10 +298,13 @@ const T = {
     ];
     const scope = 'O serviço destina-se às necessidades gráficas correntes da empresa. Os prazos são acordados em cada pedido; projetos de grande dimensão ou fora do âmbito habitual são avaliados antes de avançar.';
     const intro = 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
-    const close = /^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o seu interesse ou esclarecer dúvidas, sem compromisso.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.';
+    const close = /^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o interesse e aceitar as condições da oferta ou esclarecer dúvidas.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.';
     const body = [
       greeting, '', intro, '',
-      '120 € / mês + IVA à taxa legal em vigor — um único valor mensal fixo.',
+      'Oferta de adesão: 30% de desconto no primeiro mês.',
+      'Primeiro mês: 84 € + IVA (em vez de 120 €).',
+      'Compromisso mínimo de dois meses. Segundo mês e seguintes: 120 €/mês + IVA.',
+      'Total mínimo dos dois meses: 204 € + IVA. Poupa 36 € + IVA.',
       'O que está incluído:', '',
       ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
       '', scope, '', close, '', 'Quero ter o meu designer: ' + ctaUrl, '',
@@ -310,9 +313,11 @@ const T = {
     ].join('\n');
     const priceCard = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffd60a" style="background:#ffd60a;border-radius:12px;">
       <tr><td style="padding:24px;color:#0a0a0a;">
-        <div style="font-size:11px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">O seu designer. Um único valor.</div>
-        <div style="font-size:44px;font-weight:800;line-height:1.15;margin:7px 0;">120 € <span style="font-size:16px;font-weight:600;">/ mês</span></div>
-        <div style="font-size:13px;font-weight:600;line-height:1.5;margin:0 0 8px;">Acresce IVA à taxa legal em vigor.</div>
+        <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Oferta de adesão · 30% de desconto</div>
+        <div style="font-size:44px;font-weight:800;line-height:1.15;margin:7px 0;">84 € <span style="font-size:16px;font-weight:600;">no primeiro mês</span></div>
+        <div style="font-size:15px;margin-bottom:8px;"><s>120 €</s> · Poupe 36 € no primeiro mês.</div>
+        <div style="font-size:14px;line-height:1.5;margin:0 0 8px;"><strong>Compromisso mínimo de dois meses.</strong> Segundo mês e seguintes: 120 €/mês. Total mínimo dos dois meses: 204 €.</div>
+        <div style="font-size:12px;line-height:1.5;margin:0 0 8px;">Todos os valores acrescem de IVA à taxa legal em vigor.</div>
         <div style="font-size:14px;line-height:1.5;">Sem contar horas. Sem pedir orçamentos para cada trabalho incluído.</div>
       </td></tr></table>`;
     const benefitRows = benefits.map(([heading, detail]) =>
