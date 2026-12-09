@@ -310,10 +310,10 @@ const T = {
       'Tem um negócio para gerir. Do design trato eu.', '',
       'Cumprimentos,', 'Nuno · DUIT', 'info@duit.pt'
     ].join('\n');
-    const priceCard = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffd60a" style="background:#ffd60a;border-radius:12px;">
+    const priceCard = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFD200" style="background:#FFD200;border-radius:12px;">
       <tr><td style="padding:24px;color:#0a0a0a;">
         <div style="font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;">Oferta de adesão · 30% de desconto</div>
-        <div style="font-size:44px;font-weight:800;line-height:1.15;margin:7px 0;">84 € <span style="font-size:16px;font-weight:600;">no primeiro mês</span></div>
+        <div style="font-family:Montserrat,Arial,Helvetica,sans-serif;font-size:52px;font-weight:800;line-height:1.15;margin:7px 0;">84 € <span style="font-size:16px;font-weight:600;">no primeiro mês</span></div>
         <div style="font-size:15px;margin-bottom:8px;"><s>120 €</s></div>
         <div style="font-size:14px;line-height:1.5;margin:0 0 8px;"><strong>Compromisso mínimo de dois meses.</strong> A partir do segundo mês: 120 €/mês.</div>
         <div style="font-size:12px;line-height:1.5;margin:0 0 8px;">Todos os valores acrescem de IVA à taxa legal em vigor.</div>
@@ -322,20 +322,34 @@ const T = {
     const benefitRows = benefits.map(([heading, detail]) =>
       `<tr><td width="24" valign="top" style="padding:11px 8px 11px 0;color:#8b7200;font-weight:800;font-size:17px;">✓</td><td valign="top" style="padding:11px 0;border-bottom:1px solid #ece9e2;font-size:14px;line-height:1.5;color:#555;"><strong style="display:block;color:#111;font-size:15px;margin-bottom:3px;">${escapeHtml(heading)}</strong>${escapeHtml(detail)}</td></tr>`
     ).join('');
-    const html = layout({
+    const baseHtml = layout({
       eyebrow: 'DUIT Design',
       title: 'Tem um negócio para gerir. Do design trato eu.',
       greeting,
       paragraphs: [
         intro,
         priceCard,
-        '<strong style="font-size:19px;color:#111;">O que ganha com a DUIT Design?</strong><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + benefitRows + '</table>',
+        '<strong style="font-family:Montserrat,Arial,Helvetica,sans-serif;font-size:20px;color:#111;">O que ganha com a DUIT Design?</strong><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + benefitRows + '</table>',
         '<span style="font-size:12px;color:#6b6761;line-height:1.5;">' + escapeHtml(scope) + '</span>',
         close
       ],
       ctaLabel: 'Quero ter o meu designer →',
       ctaUrl
     });
+    // Brand only this auto-response, preserving other emails.
+    const html = baseHtml
+      .replace('</head>', "<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\"><link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin><link href=\"https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800;900&amp;family=Poppins:wght@400;500;600;700;800;900&amp;display=swap\" rel=\"stylesheet\"><style>@media only screen and (max-width:620px){.duit-email-content{padding:24px 20px!important}.duit-email-title{font-size:28px!important}.duit-email-shell{width:100%!important}}</style></head>")
+      .replace("font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Space Grotesk',Helvetica,Arial,sans-serif", "font-family:Poppins,Arial,Helvetica,sans-serif")
+      .replace("font-family:'Clash Display',-apple-system,sans-serif; font-size:26px; font-weight:700", "font-family:Montserrat,Arial,Helvetica,sans-serif; font-size:34px; font-weight:800")
+      .replace('style="padding:0 0 22px 0; font-family:', 'class="duit-email-title" style="padding:0 0 22px 0; font-family:')
+      .replace('width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; background:#ffffff', 'class="duit-email-shell" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px; background:#ffffff')
+      .replace('style="padding:40px;"', 'class="duit-email-content" style="padding:40px;"')
+      .replace('background:#0a0a0a; padding:28px 40px;', 'background:#ffffff; padding:28px 40px;')
+      .replace(LOGO_URL, PORTAL_URL+'/logo-proposta.png')
+      .replaceAll('#ffd60a','#FFD200')
+      .replaceAll('#f5f3ef','#f7f7f7')
+      .replace('font-weight:700; text-decoration:none; padding:14px 28px;', 'font-family:Montserrat,Arial,Helvetica,sans-serif; font-weight:700; text-decoration:none; padding:14px 28px;')
+      .replace('DUIT</strong> — Design com método','DUIT</strong> — Design? We DUIT.');
     const pixel = trackPriceEmail ? '<img src="'+PORTAL_URL+'/api/public/duit-design-email-open/'+encodeURIComponent(emailTrackingToken)+'.gif" width="1" height="1" alt="" style="display:block;width:1px;height:1px;border:0">' : '';
     const trackedHtml = pixel ? (/<\/body>/i.test(html) ? html.replace(/<\/body>/i, pixel+'</body>') : html+pixel) : html;
     return { subject, body, html:trackedHtml };
