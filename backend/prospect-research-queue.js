@@ -43,7 +43,15 @@ const normalizeUrl=url=>{try{
 function seenRecently(db,url,days=21){
  const key=normalizeUrl(url);if(!key)return true;
  const row=db.prepare("SELECT last_attempt FROM prospect_research_urls WHERE url=?").get(key);
- return !!row?.last_attempt&&(Date.now()-Date.parse(row.last_attempt.replace(' ','T')+'Z'))<days*86400000;
+ if(!row?.last_attempt)return false;
+ const age=Date.now()-Date.parse(row.last_attempt.replace(' ','T')+'Z');
+ if(!Number.isFinite(age))return false;
+ // Evitar bloquear 21 dias fontes vazias ou que falharam temporariamente.
+ const error=String(db.prepare("SELECT last_error FROM prospect_research_urls WHERE url=?").get(key)?.last_error||'');
+ const wait=error?(/CERT|SSL|UNABLE_TO_VERIFY/i.test(error)?7*86400000:3*3600000)
+   :Number(db.prepare("SELECT found FROM prospect_research_urls WHERE url=?").get(key)?.found||0)>0
+    ?days*86400000:24*3600000;
+ return age>=0&&age<wait;
 }
 function recordUrl(db,url,{found=0,error=''}={}){
  const key=normalizeUrl(url);if(!key)return;
@@ -63,6 +71,12 @@ function plan(db,{queries=9,seeds=3}={}){
  const items=getSources().filter(x=>!seenRecently(db,x.url,21)).slice(0,Math.max(0,Math.min(5,seeds)));
  return {queries:selected.map(x=>({...x})),sources:items,remaining:db.prepare('SELECT COUNT(*) c FROM prospect_research_topics WHERE used=(SELECT MIN(used) FROM prospect_research_topics)').get().c};
 }
+function releaseUnusedTopics(db,topics,attempted){
+ const remaining=(Array.isArray(topics)?topics:[]).slice(Math.max(0,Number(attempted)||0));
+ if(!remaining.length)return;
+ const sql=db.prepare("UPDATE prospect_research_topics SET used=MAX(0,used-1),last_attempt=NULL WHERE id=? AND used>0");
+ db.transaction(()=>{for(const t of remaining)if(t?.id!=null)sql.run(t.id);})();
+}
 function topicError(db,id,error){
  db.prepare('UPDATE prospect_research_topics SET error=? WHERE id=?').run(String(error).slice(0,400),id);
 }
@@ -71,4 +85,4 @@ function stats(db){
  const recent=db.prepare("SELECT COUNT(*) c FROM prospect_research_urls WHERE last_attempt>=datetime('now','-21 days')").get().c;
  return {topicsTotal:topics.total,leastUsed:topics.minUsed,mostUsed:topics.maxUsed,urlsVisited21d:recent};
 }
-module.exports={ensure,plan,recordUrl,seenRecently,topicError,stats,normalizeUrl};
+module.exports={ensure,plan,recordUrl,seenRecently,topicError,releaseUnusedTopics,stats,normalizeUrl};
