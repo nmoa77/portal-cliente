@@ -30,3 +30,23 @@ test('Do not infer company emails from municipal footer',()=>{
  const html='<main><h4>Oficina Azevedo</h4><p>Oficina automóvel de reparação</p></main><footer><p>info@oficinaazevedo.pt</p></footer>';
  assert.equal(headingCards(html,source).length,0);
 });
+
+test('NERA pages: extract independent companies when each card has h2 title and h6 E-mail',()=>{
+ const source={url:'https://nera.pt/diretorio-de-empresas?sf_paged=2',
+  location:'Região do Algarve (diretório NERA)',sector:'Comércio, indústria e serviços'};
+ const html='<main>'+
+  '<article><h2><a href="/empresa/alvarsol">Alvarsol – Soc. Lavandarias do Algarve, Lda.</a></h2>'+
+   '<h6>Atividade</h6><p>Serviços de Limpeza e Manutenção</p>'+
+   '<h6>Morada</h6><p>Rua Vasco da Gama, 61-A</p>'+
+   '<h6>E-mail</h6><p><a href="mailto:ana.fernandes@garvetur.pt">ana.fernandes@garvetur.pt</a></p></article>'+
+  '<article><h2><a href="/empresa/ambileve">AMBILEVE - Equipamentos de Limpeza, Lda.</a></h2>'+
+   '<h6>Atividade</h6><p>Produtos de Higiene e Equipamentos Hoteleiros</p>'+
+   '<h6>Morada</h6><p>Apt. 653</p>'+
+   '<h6>E-mail</h6><p>geral@ambileve.com</p></article></main>'+
+  '<footer><p>nera@nera.pt</p></footer>';
+ const rows=headingCards(html,source);
+ assert.equal(rows.length,2);
+ assert.equal(rows[0].company,'Alvarsol – Soc. Lavandarias do Algarve, Lda.');
+ assert.equal(rows[1].email,'geral@ambileve.com');
+ assert.equal(rows[1].location,'Região do Algarve (diretório NERA)');
+});
