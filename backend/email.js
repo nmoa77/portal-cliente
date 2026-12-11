@@ -305,10 +305,13 @@ const T = {
       'Oferta de adesão: 30% de desconto no primeiro mês.',
       'Primeiro mês: 84 € + IVA (em vez de 120 €).',
       'Compromisso mínimo de dois meses. Segundo mês e seguintes: 120 €/mês + IVA.',
-      'O que está incluído:', '',
-      ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
-      '', scope, '', close, '', 'Quero ter o meu designer: ' + ctaUrl, '',
-      'Tem um negócio para gerir. Do design trato eu.', '',
+      ...(followup ? [] : [
+        'O que está incluído:', '',
+        ...benefits.map(([heading, detail]) => '✓ ' + heading + '\n' + detail),
+        '', scope, ''
+      ]),
+      close, '', (followup ? 'Ver a oferta e confirmar interesse: ' : 'Quero ter o meu designer: ') + ctaUrl, '',
+      ...(followup ? [] : ['Tem um negócio para gerir. Do design trato eu.', '']),
       'Cumprimentos,', 'Nuno · DUIT', 'info@duit.pt'
     ].join('\n');
     const priceCard = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFD200" style="background:#FFD200;border-radius:12px;">
@@ -325,13 +328,15 @@ const T = {
     ).join('');
     const baseHtml = layout({
       eyebrow: 'DUIT Design',
-      title: 'Tem um negócio para gerir. Do design trato eu.',
+      title: followup ? subject : 'Tem um negócio para gerir. Do design trato eu.',
       greeting,
       paragraphs: [
         followup ? escapeHtml(intro).replace(/\r?\n/g,'<br>') : intro,
         priceCard,
-        '<strong style="font-family:Montserrat,Arial,Helvetica,sans-serif;font-size:20px;color:#111;">O que ganha com a DUIT Design?</strong><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + benefitRows + '</table>',
-        '<span style="font-size:12px;color:#6b6761;line-height:1.5;">' + escapeHtml(scope) + '</span>',
+        ...(followup ? [] : [
+          '<strong style="font-family:Montserrat,Arial,Helvetica,sans-serif;font-size:20px;color:#111;">O que ganha com a DUIT Design?</strong><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + benefitRows + '</table>',
+          '<span style="font-size:12px;color:#6b6761;line-height:1.5;">' + escapeHtml(scope) + '</span>'
+        ]),
         close
       ],
       ctaLabel: followup ? 'QUERO AVANÇAR COM A OFERTA →' : 'Quero ter o meu designer →',
