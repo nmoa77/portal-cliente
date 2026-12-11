@@ -4,6 +4,7 @@ const {requireAdmin}=require('./auth');
 const {discover}=require('./prospect-engine');
 const {importCandidates}=require('./prospect-import');
 const research=require('./prospect-research-queue');
+const {parseCustomInput}=require('./prospect-custom-input');
 
 function register(app){
  research.ensure(db);
@@ -19,12 +20,14 @@ function register(app){
  );
  const columns=new Set(db.prepare('PRAGMA table_info(prospect_auto_runs)').all().map(x=>x.name));
  if(!columns.has('progress_json'))db.exec('ALTER TABLE prospect_auto_runs ADD COLUMN progress_json TEXT');
+ if(!columns.has('custom_type'))db.exec('ALTER TABLE prospect_auto_runs ADD COLUMN custom_type TEXT');
+ if(!columns.has('custom_value'))db.exec('ALTER TABLE prospect_auto_runs ADD COLUMN custom_value TEXT');
  db.prepare("INSERT OR IGNORE INTO prospect_auto_settings(key,value) VALUES ('enabled','1')").run();
  // Uma execução interrompida por reinício não pode ficar eternamente 'em curso'.
  db.prepare("UPDATE prospect_auto_runs SET status='interrupted',finished_at=datetime('now') WHERE status='running'").run();
  let inFlight=false;
  const getEnabled=()=>db.prepare("SELECT value FROM prospect_auto_settings WHERE key='enabled'").get()?.value==='1';
- const recentSql='SELECT id,mode,status,started_at,finished_at,sources_checked,candidates_found,imported,skipped,error_count,errors_json,progress_json FROM prospect_auto_runs ORDER BY id DESC LIMIT 10';
+ const recentSql='SELECT id,mode,status,started_at,finished_at,sources_checked,candidates_found,imported,skipped,error_count,errors_json,progress_json,custom_type,custom_value FROM prospect_auto_runs ORDER BY id DESC LIMIT 10';
  function summary(){
   const recent=db.prepare(recentSql).all().map(x=>{
    let progress=null,errors=[];
@@ -37,7 +40,7 @@ function register(app){
  }
  const updateProgress=db.prepare("UPDATE prospect_auto_runs SET sources_checked=?,candidates_found=?,error_count=?,progress_json=?,errors_json=? WHERE id=?");
  const finish=db.prepare("UPDATE prospect_auto_runs SET status='completed',sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,progress_json=?,finished_at=datetime('now') WHERE id=?");
- async function runJob(id){
+ async function runJob(id,custom=null){
   let progress=null,lastWrite=0,lastSignature='';
   function onProgress(p){
    progress=p;
@@ -49,12 +52,19 @@ function register(app){
     JSON.stringify(p.lastErrors||[]).slice(0,10000),id);
   }
   try{
-   const plan=research.plan(db,{queries:9,seeds:3});
+   // As pesquisas personalizadas são isoladas da rotação automática.
+   // Um endereço HTTPS pode ser analisado diretamente se o Google bloquear pesquisas.
+   const plan=custom
+    ?(custom.type==='url'
+      ?{queries:[],sources:[{name:'Site indicado pelo utilizador',url:custom.value,
+         kind:'manual',sector:'Serviços',location:'',follow:true,maxDetails:8}]}
+      :{queries:[{id:null,query:custom.value,sector:'',district:''}],sources:[]})
+    :research.plan(db,{queries:9,seeds:3});
    const result=await discover({
     limit:300,onProgress,researchPlan:plan,
-    shouldSkipUrl:url=>research.seenRecently(db,url,21),
+    shouldSkipUrl:custom?()=>false:(url=>research.seenRecently(db,url,21)),
     onPageResult:result=>research.recordUrl(db,result.url,result),
-    onTopicError:(topicId,error)=>research.topicError(db,topicId,error)
+    onTopicError:(topicId,error)=>{if(topicId!=null)research.topicError(db,topicId,error);}
    });
    const importing={...result.progress,phase:'importing',currentSource:'A guardar no CRM',sourceUrl:'',lastErrors:result.errors.slice(-6)};
    onProgress(importing);
@@ -75,28 +85,38 @@ function register(app){
    console.warn('[prospect-auto] falha:',msg);
   }finally{inFlight=false;}
  }
- function launch(mode,scheduleKey){
+ function launch(mode,scheduleKey,custom=null){
   if(inFlight)return {error:'Já existe uma pesquisa em curso',code:409};
   const active=db.prepare("SELECT id FROM prospect_auto_runs WHERE status='running' LIMIT 1").get();
   if(active)return {error:'Já existe uma pesquisa em curso',code:409};
   let id;
   try{
-   const row=db.prepare("INSERT INTO prospect_auto_runs(mode,schedule_key,status) VALUES (?,?,'running')").run(mode,scheduleKey||null);
+   const row=db.prepare("INSERT INTO prospect_auto_runs(mode,schedule_key,status,custom_type,custom_value) VALUES (?,?,'running',?,?)")
+    .run(mode,scheduleKey||null,custom?.type||null,custom?.value||null);
    id=Number(row.lastInsertRowid);
   }catch(e){
    if(/UNIQUE/i.test(String(e.message)))return {error:'A pesquisa de hoje já está registada',code:409};
    throw e;
   }
   inFlight=true;
-  Promise.resolve().then(()=>runJob(id));
+  Promise.resolve().then(()=>runJob(id,custom));
   return {id,status:'running',mode};
  }
  app.get('/api/crm/prospect-automation',requireAdmin,(_req,res)=>{
   try{res.json(summary());}catch(e){res.status(500).json({error:'Falha ao consultar o histórico'});}
  });
  app.post('/api/crm/prospect-automation/run',requireAdmin,(_req,res)=>{
-  try{const result=launch('manual',null);res.status(result.code||202).json(result);}
-  catch(e){res.status(500).json({error:'Não foi possível iniciar a prospeção'});}
+  try{
+   const hasInput=req.body&&typeof req.body.input==='string'&&req.body.input.trim().length>0;
+   const custom=hasInput?parseCustomInput(req.body.input):null;
+   const result=launch(custom?'custom':'manual',null,custom);
+   res.status(result.code||202).json({...result,custom:custom?.display||null});
+  }
+  catch(e){
+   const msg=String(e.message||'');
+   const invalid=/Introduza|Pesquisa com|Indique um endereço|domínio indicado/.test(msg);
+   res.status(invalid?400:500).json({error:invalid?msg:'Não foi possível iniciar a prospeção'});
+  }
  });
  app.post('/api/crm/prospect-automation/settings',requireAdmin,(req,res)=>{
   if(typeof req.body?.enabled!=='boolean')return res.status(400).json({error:'enabled deve ser booleano'});
