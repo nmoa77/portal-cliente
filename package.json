@@ -16,5 +16,8 @@
     "jsonwebtoken": "^9.0.2",
     "puppeteer-core": "^24.16.0",
     "@simplewebauthn/server": "13.3.3"
+  },
+  "overrides": {
+    "bare-fs": "4.8.4"
   }
 }
