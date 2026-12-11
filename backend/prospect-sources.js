@@ -17,6 +17,16 @@ const hubs=[
  {name:'Diretório de empresas',url:'https://www.ligaempresas.pt/empresas',sector:'Serviços',directory:'ligaempresas',maxDetails:35},
  {name:'Diretório Grande Lisboa',url:'https://marketingportugal.pt/diretorio',sector:'Serviços locais',follow:true,maxDetails:15}
 ];
+// Páginas reais do diretório NERA: fichas com nome, atividade, morada e email.
+// sf_paged é o parâmetro de paginação pública usado pelo próprio diretório.
+const neraPages=Array.from({length:22},(_,index)=>({
+ name:'NERA Algarve · página '+(index+1),
+ url:'https://nera.pt/diretorio-de-empresas'+(index?'?sf_paged='+(index+1):''),
+ sector:'Empresas e serviços regionais',
+ location:'Região do Algarve (diretório NERA)',
+ follow:false,
+ maxDetails:0
+}));
 const others=[
  {name:'Associados M2UP',url:'https://m2up.pt/associados',sector:'Serviços profissionais e empresas locais',maxDetails:12},
  {name:'Associados ANEFA',url:'https://anefa.pt/associados/',sector:'Florestas, agricultura e ambiente',maxDetails:20},
@@ -29,7 +39,7 @@ const others=[
 // sem desativar a verificação de certificados HTTPS.
 // Dar prioridade a diretórios com emails visíveis na própria listagem.
 // Os agregadores de fichas ficam como fontes adicionais.
-const defaults=[...others,...hubs];
+const defaults=[...neraPages,...others,...hubs];
 function valid(s){
  if(!s||typeof s.url!=='string')return false;
  try{
