@@ -3,8 +3,10 @@ const db=require('./db');
 const {requireAdmin}=require('./auth');
 const {discover}=require('./prospect-engine');
 const {importCandidates}=require('./prospect-import');
+const research=require('./prospect-research-queue');
 
 function register(app){
+ research.ensure(db);
  db.exec(
   "CREATE TABLE IF NOT EXISTS prospect_auto_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL);"+
   "CREATE TABLE IF NOT EXISTS prospect_auto_runs ("+
@@ -31,7 +33,7 @@ function register(app){
    return {...x,progress,errors:Array.isArray(errors)?errors.slice(-15):[]};
   });
   return {enabled:getEnabled(),running:inFlight,timezone:'Europe/Lisbon',
-   schedule:'Dias úteis, 09:00 (Lisboa)',target:100,recent};
+   schedule:'Dias úteis, 09:00 (Lisboa)',target:100,rotation:research.stats(db),recent};
  }
  const updateProgress=db.prepare("UPDATE prospect_auto_runs SET sources_checked=?,candidates_found=?,error_count=?,progress_json=?,errors_json=? WHERE id=?");
  const finish=db.prepare("UPDATE prospect_auto_runs SET status='completed',sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,progress_json=?,finished_at=datetime('now') WHERE id=?");
@@ -47,7 +49,13 @@ function register(app){
     JSON.stringify(p.lastErrors||[]).slice(0,10000),id);
   }
   try{
-   const result=await discover({limit:300,onProgress});
+   const plan=research.plan(db,{queries:9,seeds:3});
+   const result=await discover({
+    limit:300,onProgress,researchPlan:plan,
+    shouldSkipUrl:url=>research.seenRecently(db,url,21),
+    onPageResult:result=>research.recordUrl(db,result.url,result),
+    onTopicError:(topicId,error)=>research.topicError(db,topicId,error)
+   });
    const importing={...result.progress,phase:'importing',currentSource:'A guardar no CRM',sourceUrl:'',lastErrors:result.errors.slice(-6)};
    onProgress(importing);
    const saved=importCandidates(result.candidates,{limit:100});
@@ -57,7 +65,7 @@ function register(app){
     errors:errors.length,lastErrors:errors.slice(-6)};
    finish.run(result.progress.pagesDone,result.candidates.length,saved.imported,saved.skipped,
     errors.length,JSON.stringify(errors).slice(0,22000),JSON.stringify(completed),id);
-   console.log('[prospect-auto] pesquisa concluída:',{id,found:result.candidates.length,
+   console.log('[prospect-auto] pesquisa concluída:',{id,urls:result.sources,queries:result.progress.queriesDone,found:result.candidates.length,
     imported:saved.imported,skipped:saved.skipped,errors:errors.length});
   }catch(e){
    const msg=String(e&&e.stack||e).slice(0,1500);
