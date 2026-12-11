@@ -27,7 +27,7 @@ function headingCards(html,source,{max=350}={}){
   const location=mainlandLocation(part,source);
   if(!location)continue;
   const desc=toText(part).replace(/\s+/g,' ');
-  if(!desc.includes(email))continue;
+  if(!desc.toLowerCase().includes(email)&&!part.toLowerCase().includes('mailto:'+email))continue;
   let website='';
   for(const a of part.matchAll(/href\s*=\s*["'](https?:\/\/[^"'<> ]+)["']/gi)){
    try{
