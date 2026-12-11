@@ -81,6 +81,7 @@ function renderShell() {
     { id: 'prospects', icon: 'sparkle', label: 'Prospecção',
         count: s.prospectsToSend,        countTitle: `${s.prospectsToSend || 0} prospect(s) por enviar`,
         alert: s.pendingProspectActions, alertTitle: `${s.pendingProspectActions || 0} prospect(s) já respondeu(eram) — pronto a converter` },
+    { id: 'cta-interest', icon: 'sparkle', label: 'Interesse CTA' },
     { id: 'leads',     icon: 'chat',    label: 'Leads' },
     { id: 'subs',      icon: 'box',     label: 'Subscrições',  alert: s.pendingSubs,            alertTitle: `${s.pendingSubs || 0} subscrição(ões) por confirmar` },
     { id: 'plans',     icon: 'sparkle', label: 'Serviços' },
@@ -155,6 +156,10 @@ async function go(view) {
       await window.duitViewBios(main);
     }
     else if (view === 'prospects')await viewProspects(main);
+    else if (view === 'cta-interest') {
+      if(typeof window.duitViewCtaInterest!=='function') throw new Error('Módulo Interesse CTA não carregado.');
+      await window.duitViewCtaInterest(main);
+    }
     else if (view === 'leads')     await viewLeads(main);
     else if (view === 'subs')     await viewSubs(main);
     else if (view === 'plans')    await viewPlans(main);
