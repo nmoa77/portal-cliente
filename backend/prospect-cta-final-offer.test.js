@@ -55,24 +55,25 @@ test('Rejects unknown tokens and offer without explicit acceptance',()=>{
   assert.equal(db.prepare('SELECT COUNT(*) n FROM landing_page_leads').get().n,0);
  }finally{db.close();}
 });
-test('Acceptance creates exactly one Lead using original final offer, preserves subscription status',()=>{
+test('Acceptance records pending onboarding, without creating a Lead or active client',()=>{
  const {db,api}=setup();
  try{
   const result=api.confirm(TOKEN,request());
   assert.equal(result.http,200);
   assert.equal(result.offerAccepted,true);
   assert.equal(api.status(TOKEN).confirmed,true);
-  const lead=db.prepare('SELECT * FROM landing_page_leads').get();
-  assert.equal(lead.email,'geral@oficina.pt');
-  assert.equal(lead.source_type,'cta_offer_followup');
-  assert.equal(lead.tracking_token,TOKEN);
-  assert.equal(lead.plan,'DUIT Design');
-  assert.match(lead.design_offer_terms,/84 €/);
-  assert.equal(db.prepare('SELECT lead_status FROM prospect_crm').get().lead_status,'interessado');
-  assert.equal(db.prepare('SELECT status FROM crm_lead_state').get().status,'novo');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM landing_page_leads').get().n,0);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM crm_lead_state').get().n,0);
+  const accepted=db.prepare('SELECT converted_at,conversion_service,conversion_message FROM prospect_cta_followup_sends').get();
+  assert.ok(accepted.converted_at);
+  assert.equal(accepted.conversion_service,'duit_design_offer');
+  assert.match(accepted.conversion_message,/84 €/);
+  assert.equal(db.prepare('SELECT lead_status FROM prospect_crm').get().lead_status,'oferta_aceite');
+  assert.equal(db.prepare('SELECT stage FROM prospect_cta_followups').get().stage,'adesao_pendente');
   assert.equal(db.prepare('SELECT COUNT(*) n FROM landing_page_events').get().n,1);
+  assert.equal(db.prepare('SELECT is_prospect FROM users').get().is_prospect,1);
   assert.equal(api.confirm(TOKEN,request()).http,200);
-  assert.equal(db.prepare('SELECT COUNT(*) n FROM landing_page_leads').get().n,1);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM landing_page_leads').get().n,0);
  }finally{db.close();}
 });
 test('Existing Lead is never duplicated by a CTA follow-up offer',()=>{
