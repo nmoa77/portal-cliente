@@ -95,7 +95,7 @@
     p.eligible?'Apto para revisão':safe(p.blocked_reason))+'</div></td>'+
    '<td><div class="ci-muted">'+(p.last_followup_at?'Enviado '+fmt(p.last_followup_at):'Sem seguimento')+'</div><div class="ci-muted">'+(p.next_contact_at?'Próxima: '+safe(p.next_contact_at):'')+'</div></td>'+
    '<td><button class="ci-btn secondary" type="button" data-edit="'+p.id+'">Gerir</button>'+
-   (p.offer_accepted?' <button class="ci-btn ghost" type="button" data-go-clients>Gerir adesão</button>':
+   (p.offer_accepted?' <button class="ci-btn ghost" type="button" data-edit="'+p.id+'">Preparar formalização</button>':
     p.converted_to_lead?' <button class="ci-btn ghost" type="button" data-go-leads>Ver Lead</button>':
     p.eligible?' <button class="ci-btn ghost" type="button" data-register-reply="'+p.id+'">Registar resposta</button>':'')+'</td>'+
    '</tr>').join(''):'<tr><td colspan="7" style="text-align:center;padding:30px;color:#8b989a">Não há contactos com estes filtros.</td></tr>';
@@ -174,7 +174,6 @@
    else if(b.matches('[data-edit]'))edit(Number(b.dataset.edit));
    else if(b.matches('[data-register-reply]'))registerReply(Number(b.dataset.registerReply));
    else if(b.matches('[data-go-leads]')&&typeof window.go==='function')window.go('leads');
-   else if(b.matches('[data-go-clients]')&&typeof window.go==='function')window.go('clients');
    else if(b.matches('[data-save-draft]'))await saveDraft();
    else if(b.matches('[data-preview-btn]'))await validate();
    else if(b.matches('[data-send-btn]'))await send();
@@ -238,7 +237,7 @@
   const p=byId(id);if(!p)return;
   const mask=document.createElement('div');mask.className='ci-dialog';
   mask.innerHTML='<div class="ci-dialog-inner" role="dialog" aria-modal="true" aria-label="Gerir contacto CTA">'+
-   '<h3 style="margin:0 0 8px">Acompanhar · '+safe(p.company||p.name)+'</h3>'+
+   '<h3 style="margin:0 0 8px">'+(p.offer_accepted?'Formalização pendente · ':'Acompanhar · ')+safe(p.company||p.name)+'</h3>'+
    '<p style="font-size:12px;color:#64787c;margin:0">'+safe(p.email)+' · '+Number(p.cta_click_count||0)+' cliques</p>'+
    '<label class="ci-label">Estado comercial</label><select class="ci-select" data-edit-stage style="width:100%">'+
    stages.map(x=>'<option value="'+x[0]+'" '+(x[0]===p.stage?'selected':'')+'>'+x[1]+'</option>').join('')+'</select>'+
