@@ -1,5 +1,5 @@
 'use strict';
-const {getMailtos,toText,identify}=require('./prospect-identify');
+const {getMailtos,toText,identify,isProfessionalEmail}=require('./prospect-identify');
 const IGNORED_PATH=/(?:\/(?:politica|privacidade|cookies|contactos|contacto|municipio|noticias|agenda|eventos|formulario|apoio-ao-municipe|login|search|pesquisa|termos|mapa-do-site|documentos?|category|wp-json|wp-content|wp-admin|feed|tags?)(?:\/|$)|\.(?:jpg|jpeg|png|webp|svg|gif|pdf|zip|docx?|xlsx?|xml|json)$)/i;
 const IGNORED_NAME=/^(?:home|in[ií]cio|menu|contactos?|munic[ií]pio|entrar|sobre n[oó]s|turismo|saiba mais|ver mais|ler mais|ver todos|mais informa[çc][õo]es|pesquisa|entradas|[0-9]+|anterior|seguinte)$/i;
 const INSTITUTIONAL=/@(?:cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt)$/i;
@@ -38,8 +38,8 @@ function fromProfile(html,source,pageUrl){
  const from=body.indexOf(h[0])+h[0].length;
  const detail=body.slice(from,from+18000);
  const contact=detail.match(/(?:email|e-mail)\s*[:：]?\s*(?:<[^>]+>\s*){0,8}([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i);
- const emails=getMailtos(detail).filter(e=>!INSTITUTIONAL.test(e));
- if(contact&&!INSTITUTIONAL.test(contact[1])){
+ const emails=getMailtos(detail).filter(e=>isProfessionalEmail(e)&&!INSTITUTIONAL.test(e));
+ if(contact&&isProfessionalEmail(contact[1])&&!INSTITUTIONAL.test(contact[1])){
   const first=contact[1].toLowerCase();
   if(!emails.includes(first))emails.unshift(first);
  }
