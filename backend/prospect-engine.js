@@ -5,6 +5,7 @@ const {findLinks,fromProfile}=require('./prospect-detail');
 const {validateEmail}=require('./prospect-validator');
 const {fetchHtml:fetchPublicHtml,safeUrl}=require('./prospect-http');
 const {headingCards}=require('./prospect-directory');
+const {companyLinks}=require('./prospect-directory-links');
 const {searchGoogle}=require('./prospect-web-discovery');
 
 async function fetchHtml(url,fetcher,timeoutMs){return fetchPublicHtml(url,{fetcher,timeoutMs});}
@@ -112,7 +113,10 @@ async function discover({
    await collect(fromMain);
    pageFound=candidates.length-before;
    if(!stopped){
-    const details=source.follow===false?[]:findLinks(page.html,page.url,{limit:Math.min(10,source.maxDetails||6)});
+    const details=source.follow===false?[]:
+     (source.directory==='ligaempresas'
+      ? companyLinks(page.html,page.url,{limit:Math.min(45,source.maxDetails||35)})
+      : findLinks(page.html,page.url,{limit:Math.min(10,source.maxDetails||6)}));
     progress.pagesTotal+=details.length;
     emit('crawling',source);
     for(const detail of details){
