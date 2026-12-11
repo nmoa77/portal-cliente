@@ -81,9 +81,12 @@ module.exports=function(app){
              COALESCE(c.email_open_count,0) email_open_count,
              c.proposal_first_viewed_at,c.proposal_last_viewed_at,COALESCE(c.proposal_view_count,0) proposal_view_count,
              c.outreach_response,c.outreach_response_reason,c.outreach_responded_at,c.outreach_question,c.outreach_question_at,
+             (SELECT f.conversion_service FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL ORDER BY f.id DESC LIMIT 1) cta_conversion_service,
+             (SELECT MAX(f.converted_at) FROM prospect_cta_followup_sends f WHERE f.user_id=u.id) cta_converted_at,
              COALESCE(ls.status,'novo') lead_state,ls.read_at,
              (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
              CASE WHEN ll.id IS NOT NULL THEN 'formulario'
+                  WHEN EXISTS (SELECT 1 FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL) THEN 'pedido_cta'
                   WHEN COALESCE(c.outreach_question,'')<>'' THEN 'mensagem'
                   WHEN COALESCE(c.outreach_response,'')<>'' THEN 'resposta'
                   ELSE 'contacto' END lead_type
