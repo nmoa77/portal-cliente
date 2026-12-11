@@ -5,6 +5,7 @@ const {findLinks,fromProfile}=require('./prospect-detail');
 const {validateEmail}=require('./prospect-validator');
 const {fetchHtml:fetchPublicHtml,safeUrl}=require('./prospect-http');
 const {headingCards}=require('./prospect-directory');
+const {parseVerPortugal}=require('./prospect-verportugal');
 const {getMailtos}=require('./prospect-identify');
 const {companyLinks}=require('./prospect-directory-links');
 const {searchGoogle}=require('./prospect-web-discovery');
@@ -115,11 +116,13 @@ async function discover({
    pageEmails=getMailtos(page.html).length;
    progress.pagesDone++;progress.checked++;
    emit('extracting',source);
-   const fromMain=[
-    ...headingCards(page.html,source),
-    ...identify(page.html,source),
-    ...(source.follow===false?fromProfile(page.html,source,page.url):[])
-   ];
+   const fromMain=source.directory==='verportugal'
+    ?parseVerPortugal(page.html,source)
+    :[
+      ...headingCards(page.html,source),
+      ...identify(page.html,source),
+      ...(source.follow===false?fromProfile(page.html,source,page.url):[])
+     ];
    pageCards=fromMain.length;
    const before=candidates.length;
    await collect(fromMain);
