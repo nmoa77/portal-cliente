@@ -103,12 +103,14 @@
    const parts=['Pesquisa escolhida: '+row.custom_value];
    if(p.queriesTotal)parts.push('Consultas Google: '+(p.queriesDone||0)+'/'+p.queriesTotal);
    if(p.discoveredUrls!=null)parts.push('Páginas descobertas: '+p.discoveredUrls);
+   if(p.extracted!=null)parts.push('Contactos nas fichas: '+p.extracted+' · Duplicados na ronda: '+(p.rejectedDuplicate||0)+' · Emails rejeitados: '+(p.rejectedEmail||0));
    rotation.textContent=parts.join(' · ');
   }else if(p.queriesTotal>0){
    const parts=[];
    if(p.currentQuery)parts.push('Última pesquisa: '+p.currentQuery);
    parts.push('Pesquisas por região/setor: '+(p.queriesDone||0)+'/'+p.queriesTotal);
    parts.push('Novas páginas encontradas: '+(p.discoveredUrls||0));
+   if(p.extracted!=null)parts.push('Contactos nas fichas: '+p.extracted+' · Duplicados na ronda: '+(p.rejectedDuplicate||0)+' · Emails rejeitados: '+(p.rejectedEmail||0));
    parts.push('URLs já analisados anteriormente: '+(p.alreadyResearched||0));
    if(p.googleStatus==='unavailable')parts.push('Google limitado — pesquisa continuada em diretórios públicos');
    rotation.textContent=parts.join(' · ');
@@ -128,6 +130,7 @@
    root.querySelector('[data-pages]').textContent=(p.pagesDone||0)+' / '+(p.pagesTotal||0);
    root.querySelector('[data-sources]').textContent=(p.sourcesDone||0)+' / '+(p.sourcesTotal||0);
    root.querySelector('[data-found]').textContent=p.found||0;
+   root.querySelector('[data-extracted]').textContent=p.extracted||0;
    const d=String(row.started_at||'').replace(' ','T')+'Z';
    startedAt=new Date(d).getTime()||Date.now();
    root.querySelector('[data-elapsed]').textContent=elapsed(startedAt);
@@ -189,7 +192,7 @@
    '<div class="duit-auto-track" role="progressbar" aria-label="Progresso das fontes"><div class="duit-auto-fill" data-fill></div></div>',
    '<div class="duit-auto-detail">A analisar: <strong data-current>—</strong></div>',
    '<div class="duit-auto-metrics"><span>Fontes: <b data-sources>0 / 0</b></span>',
-   '<span>Páginas: <b data-pages>0 / 0</b></span><span>Contactos válidos: <b data-found>0</b></span>',
+   '<span>Páginas: <b data-pages>0 / 0</b></span><span>Emails identificados: <b data-extracted>0</b></span><span>Contactos válidos: <b data-found>0</b></span>',
    '<span>Tempo: <b data-elapsed>0m 00s</b></span></div></div>',
    '<details class="duit-auto-errors" data-errors hidden><summary>Ver erros da última pesquisa (<span data-error-count>0</span>)</summary>',
    '<ul data-error-list></ul></details>',
