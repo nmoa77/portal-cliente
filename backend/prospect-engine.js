@@ -70,7 +70,7 @@ async function discover({
  // Cada execução consulta novas combinações de região+setor, e regista os temas já usados.
  for(const topic of topics){
   progress.currentQuery=topic.query;progress.region=topic.district;progress.sector=topic.sector;
-  progress.currentSource='Pesquisa pública por setor e distrito';progress.sourceUrl='';
+  progress.currentSource='Pesquisa Google por setor e distrito';progress.sourceUrl='';
   emit('searching');
   try{
    const results=await searchGoogle(topic.query,{fetcher,limit:6,timeoutMs:12000});
@@ -89,7 +89,7 @@ async function discover({
    if(!results.length)onTopicError(topic.id,'Google sem links públicos válidos');
   }catch(e){
    const msg=String(e.message||e).slice(0,320);
-   errors.push({source:'Pesquisa: '+topic.query,error:msg});
+   errors.push({source:'Pesquisa Google: '+topic.query,error:msg});
    onTopicError(topic.id,msg);
   }
   progress.queriesDone++;emit('search_done');
