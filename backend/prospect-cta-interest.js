@@ -48,7 +48,7 @@ function installSchema(){
 }
 const rowSQL=[
  "SELECT u.id,u.name,u.company,u.email,u.phone,c.sector,c.location,c.lead_status,",
- "c.outreach_response,c.outreach_question,c.cta_click_count,c.cta_first_clicked_at,c.cta_last_clicked_at,",
+ "c.outreach_response,c.outreach_response_reason,c.outreach_question,c.cta_click_count,c.cta_first_clicked_at,c.cta_last_clicked_at,",
  "c.cta_target_url,c.proposal_view_count,c.email_open_count,c.email_sent_at,c.resend_status,",
  "COALESCE(f.stage,'por_analisar') stage,COALESCE(f.notes,'') followup_notes,f.next_contact_at,",
  "f.last_followup_at,f.last_subject,f.last_send_status,f.last_error,",
@@ -77,7 +77,9 @@ function reason(r){
 }
 function list(){
  const rows=db.prepare(rowSQL+' ORDER BY c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
-  ...row,blocked_reason:reason(row),eligible:!reason(row)
+  ...row,
+  converted_to_lead:Boolean(row.converted_to_lead||String(row.outreach_response||'').trim()||String(row.outreach_question||'').trim()),
+  blocked_reason:reason(row),eligible:!reason(row)
  }));
  return {count:rows.length,converted:rows.filter(x=>x.converted_to_lead).length,
   eligible:rows.filter(x=>x.eligible).length,
