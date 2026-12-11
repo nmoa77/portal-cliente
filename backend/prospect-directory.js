@@ -24,9 +24,11 @@ function headingCards(html,source,{max=350}={}){
   if(emails.length!==1)continue;
   const email=emails[0];
   if(seen.has(email))continue;
-  const location=mainlandLocation(part,source);
+  const location=mainlandLocation(part,{})||mainlandLocation(part,source);
   if(!location)continue;
   const desc=toText(part).replace(/\s+/g,' ');
+  const activity=desc.match(/\bAtividade\s+(.{4,105}?)\s+(?:Morada|Telefone|E-mail|Email)\b/i);
+  const sector=activity?activity[1].trim().slice(0,100):(source.sector||'Serviços');
   if(!desc.toLowerCase().includes(email)&&!part.toLowerCase().includes('mailto:'+email))continue;
   let website='';
   for(const a of part.matchAll(/href\s*=\s*["'](https?:\/\/[^"'<> ]+)["']/gi)){
@@ -37,7 +39,7 @@ function headingCards(html,source,{max=350}={}){
     }
    }catch(_){}
   }
-  found.push({company,email,location,sector:source.sector||'Serviços',website,instagram:'',
+  found.push({company,email,location,sector,website,instagram:'',
    source:source.url,evidence:(company+' — '+desc).slice(0,650),
    status:'verified_public_listing',outreach_channel:'email'});
   seen.add(email);
