@@ -53,7 +53,7 @@ function register(app){
    const saved=importCandidates(result.candidates,{limit:100});
    const errors=result.errors.concat(saved.issues);
    const completed={...result.progress,phase:'completed',currentSource:'',sourceUrl:'',
-    found:result.candidates.length,imported:saved.imported,skipped:saved.skipped,
+    found:result.candidates.length,imported:saved.imported,skipped:saved.skipped,skipReasons:saved.reasons,
     errors:errors.length,lastErrors:errors.slice(-6)};
    finish.run(result.progress.pagesDone,result.candidates.length,saved.imported,saved.skipped,
     errors.length,JSON.stringify(errors).slice(0,22000),JSON.stringify(completed),id);
