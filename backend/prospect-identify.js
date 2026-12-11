@@ -1,0 +1,84 @@
+'use strict';
+// Extração conservadora: nome, email e localização têm de aparecer na mesma ficha.
+const districts=['Aveiro','Beja','Braga','Bragança','Castelo Branco','Coimbra','Évora','Faro','Guarda','Leiria','Lisboa','Portalegre','Porto','Santarém','Setúbal','Viana do Castelo','Vila Real','Viseu'];
+const towns=['Benedita','Mafra','Ericeira','Sintra','Torres Vedras','Alenquer','Odivelas','Loures','Oeiras','Cascais','Amadora','Barreiro','Almada','Seixal','Montijo','Moita','Palmela','Sesimbra','Olhão','Loulé','Portimão','Albufeira','Lagos','Tavira','Silves','Chaves','Amarante','Guimarães','Barcelos','Matosinhos','Maia','Trofa','Valongo','Póvoa de Varzim','Santo Tirso','Santa Maria da Feira','Ovar','Águeda','Ílhavo','Estarreja','Pombal','Marinha Grande','Alcobaça','Caldas da Rainha','Peniche','Nazaré','Tomar','Abrantes','Entroncamento','Ourém','Fátima','Rio Maior','Benavente','Cartaxo','Coruche','Montemor-o-Novo','Elvas','Estremoz','Reguengos de Monsaraz','Serpa','Moura','Sines','Santiago do Cacém','Grândola','Alcácer do Sal','Fundão','Covilhã','Belmonte','Seia','Gouveia','Mangualde','Lamego','Tondela','Oliveira do Hospital','Figueira da Foz'];
+const islands=/\b(?:madeira|funchal|porto santo|a[çc]ores|ponta delgada|angra do hero[íi]smo|ilha terceira|ilha do pico|faial|s[ãa]o miguel|santa maria|s[ãa]o jorge|graciosa|flores|corvo)\b/i;
+const escRe=s=>s.replace(/[.*+?^$()|[\]{}]/g,'\\$&');
+function decode(s){
+ return String(s||'').replace(/&(?:amp|nbsp|quot|apos|lt|gt|#39|#(\d+)|#x([0-9a-f]+));/gi,(m,d,h)=>{
+  const named={'&amp;':'&','&nbsp;':' ','&quot;':'"','&apos;':"'",'&lt;':'<','&gt;':'>','&#39;':"'"};
+  if(named[m.toLowerCase()])return named[m.toLowerCase()];
+  const n=d?Number(d):h?parseInt(h,16):0;
+  return n>0&&n<=0x10ffff?String.fromCodePoint(n):m;
+ });
+}
+function toText(html){
+ return decode(String(html||'').replace(/<(?:script|style|svg)\b[^>]*>[\s\S]*?<\/(?:script|style|svg)>/gi,' ')
+  .replace(/<br\s*\/?>|<\/(?:p|li|div|h[1-6]|tr|td)>/gi,'\n').replace(/<[^>]*>/g,' ').replace(/[ \t]+/g,' ').trim());
+}
+function getMailtos(html){
+ const values=[];
+ for(const m of html.matchAll(/href\s*=\s*["']mailto:([^"'?\s<>]+)[^"']*["']/gi)){
+  const v=decode(m[1]).toLowerCase().trim();
+  if(v&&!values.includes(v))values.push(v);
+ }
+ return values;
+}
+function mainlandLocation(raw,source){
+ const s=toText(raw);
+ if(islands.test(s))return '';
+ const src=String(source&&source.location||'').trim();
+ if(src&&!islands.test(src))return src;
+ for(const name of [...districts,...towns].sort((a,b)=>b.length-a.length)){
+  if(new RegExp('(^|[^\\p{L}])'+escRe(name)+'(?=$|[^\\p{L}])','iu').test(s))return name;
+ }
+ return '';
+}
+function getCompany(block,email){
+ const at=block.toLowerCase().indexOf('mailto:');
+ if(at<0)return '';
+ const before=block.slice(0,at);
+ const candidates=[];
+ for(const m of before.matchAll(/<(?:h[2-5]|strong|b)\b[^>]*>([\s\S]{1,250}?)<\/(?:h[2-5]|strong|b)>/gi))candidates.push(toText(m[1]));
+ for(const m of before.matchAll(/<a\b[^>]*>([^<]{3,160})<\/a>/gi))candidates.push(toText(m[1]));
+ const bad=/^(?:email|e-mail|contacto|contactos|telefone|website|site|p[áa]gina|morada|ver mais|saiba mais|ler mais|diret[óo]rio|associados|produtores|localiza[çc][ãa]o|facebook|instagram|informa[çc][ãa]o|visitar)$/i;
+ for(let i=candidates.length-1;i>=0;i--){
+  const name=candidates[i].replace(/\s+/g,' ').trim();
+  if(name.length>=4&&name.length<=120&&!bad.test(name)&&!name.includes('@')&&!/https?:\/\//i.test(name)
+    &&!/\b(?:privacidade|cookies|pol[íi]tica)\b/i.test(name)&&name!==email)return name;
+ }
+ return '';
+}
+function getWebsite(block,sourceUrl){
+ const src=new URL(sourceUrl);
+ for(const m of block.matchAll(/href\s*=\s*["'](https?:\/\/[^"'<> ]+)["']/gi)){
+  try{
+   const url=new URL(decode(m[1]));
+   if(!['http:','https:'].includes(url.protocol))continue;
+   if(url.hostname===src.hostname||url.hostname.endsWith('.'+src.hostname))continue;
+   if(/(?:facebook|instagram|linkedin|whatsapp|google|youtube)\.com$/i.test(url.hostname))continue;
+   return url.origin+'/';
+  }catch(_){}
+ }
+ return '';
+}
+function identify(html,source){
+ const found=[],seen=new Set();
+ const pattern=/<(article|tr|li)\b[^>]*>[\s\S]{0,6000}?<\/\1>/gi;
+ for(const m of String(html||'').matchAll(pattern)){
+  const block=m[0],emails=getMailtos(block);
+  if(emails.length!==1)continue;
+  const email=emails[0];
+  if(seen.has(email))continue;
+  const company=getCompany(block,email);
+  const location=mainlandLocation(block,source);
+  if(!company||!location)continue;
+  const raw=toText(block);
+  if(islands.test(raw))continue;
+  seen.add(email);
+  found.push({company,email,location,sector:source.sector||'Serviços',website:getWebsite(block,source.url),instagram:'',
+   source:source.url,evidence:raw.slice(0,650),outreach_channel:'email',status:'verified_public_listing'});
+ }
+ return found;
+}
+module.exports={identify,mainlandLocation,getMailtos,toText};
