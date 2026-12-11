@@ -92,23 +92,26 @@ function limits(){
   daily_remaining:Math.max(0,Math.min(BATCH_DAILY_CAP-followups,100-dailyExisting-followups)),
   monthly_remaining:Math.max(0,3000-monthlyExisting-monthly)};
 }
-const DEFAULT_SUBJECT='Uma ideia para a {empresa}';
-const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nA comunicação da {empresa} pode ganhar mais clareza e impacto com algumas decisões de design bem pensadas.\n\nSe tiver um projeto em mente, gostava de perceber qual é a sua prioridade: identidade visual, materiais gráficos, redes sociais ou website.\n\nPode escolher a área que pretende melhorar através do botão abaixo. Eu próprio respondo com uma sugestão de abordagem, sem compromisso.\n\nCumprimentos,\nNuno\nDUIT';
+const DEFAULT_SUBJECT='Uma sugestão para a {empresa}';
+const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nEstou a contactar a {empresa} porque acredito que podemos ajudar a melhorar a sua comunicação visual.\n\nGostaria de preparar duas sugestões práticas, ajustadas ao seu negócio. Para isso, precisava apenas de saber o que faz mais sentido neste momento: identidade visual, materiais gráficos, redes sociais ou website.\n\nBasta responder a este email com a área que considera prioritária. Eu próprio darei seguimento, sem compromisso.\n\nCumprimentos,\nNuno\nDUIT';
 function campaign(body){
  const subject=clean(body?.subject,180),message=clean(body?.body,5000);
  if(subject.length<5||message.length<35)throw Object.assign(Error('Indique um assunto e uma mensagem de seguimento.'),{http:400});
  if(/[\r\n]/.test(subject))throw Object.assign(Error('O assunto não pode conter quebras de linha.'),{http:400});
  return {subject,body:message,hash:crypto.createHash('sha256').update(subject+'\n'+message).digest('hex')};
 }
-function compose(c,r,url=''){
+function compose(c,r){
  const subject=personalized(c.subject,r);
- const body=personalized(c.body,r)+(url?'\n\nPedir uma sugestão à DUIT: '+url:'');
+ const body=personalized(c.body,r);
+ const mailto='mailto:info@duit.pt?subject='+encodeURIComponent('Gostaria de falar com a DUIT — '+(r.company||r.name||'Empresa'))+
+   '&body='+encodeURIComponent('Olá Nuno,\n\nGostaria de conversar sobre a comunicação da minha empresa. A prioridade é: ');
+
  const html='<!doctype html><html lang="pt"><body style="margin:0;padding:24px;background:#f7f8f8;color:#233338;font-family:Arial,sans-serif">'+
  '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'+
  '<table role="presentation" width="580" style="max-width:580px;width:100%;background:#fff;border-radius:14px;overflow:hidden">'+
  '<tr><td style="padding:24px 30px;border-top:5px solid #ffd200"><div style="font-size:23px;font-weight:800">DUIT<span style="color:#16b3b1">.</span></div></td></tr>'+
  '<tr><td style="padding:0 30px 16px;line-height:1.75;font-size:15px;white-space:pre-line">'+escapeHtml(personalized(c.body,r))+'</td></tr>'+
- (url?'<tr><td align="center" style="padding:3px 30px 28px"><a href="'+escapeHtml(url)+'" style="display:inline-block;background:#ffd200;color:#132326;border-radius:8px;padding:15px 25px;font-size:15px;font-weight:800;text-decoration:none">Quero uma sugestão para a minha empresa</a><div style="font-size:12px;color:#7c898c;margin-top:12px">Escolha a área a melhorar. Não tem compromisso.</div></td></tr>':'')+
+ '<tr><td align="center" style="padding:3px 30px 28px"><a href="'+escapeHtml(mailto)+'" style="display:inline-block;background:#ffd200;color:#132326;border-radius:8px;padding:15px 25px;font-size:15px;font-weight:800;text-decoration:none">Responder à DUIT</a><div style="font-size:12px;color:#7c898c;margin-top:12px">Basta responder ao email. Não é necessário preencher outro formulário.</div></td></tr>'+
  '<tr><td style="padding:20px 30px;border-top:1px solid #edf1f1;font-size:12px;color:#7c898c">DUIT · Design com método</td></tr>'+
  '</table></td></tr></table></body></html>';
  return {subject,body,html};
@@ -244,16 +247,15 @@ module.exports=function registerCtaInterest(app){
     return res.status(429).json({error:'Limite de envio atingido. Retome noutro dia.'});
    const existing=db.prepare("SELECT status FROM prospect_cta_followup_sends WHERE user_id=? AND campaign_hash=?").get(id,c.hash);
    if(existing&&existing.status!=='failed')return res.status(409).json({error:'Este email já foi enviado ou está em curso para esta empresa.'});
-   const token=crypto.randomBytes(24).toString('hex');
+   // O destinatário já conheceu a LP original. Não enviar para uma segunda LP.
    if(existing){
-    db.prepare("UPDATE prospect_cta_followup_sends SET status='sending',error=NULL,conversion_token=?,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?")
-     .run(token,id,c.hash);
+    db.prepare("UPDATE prospect_cta_followup_sends SET status='sending',error=NULL,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?")
+     .run(id,c.hash);
    }else{
-    db.prepare("INSERT INTO prospect_cta_followup_sends(user_id,campaign_hash,subject,status,conversion_token) VALUES (?,?,?,'sending',?)")
-     .run(id,c.hash,personalized(c.subject,p),token);
+    db.prepare("INSERT INTO prospect_cta_followup_sends(user_id,campaign_hash,subject,status) VALUES (?,?,?,'sending')")
+     .run(id,c.hash,personalized(c.subject,p));
    }
-   const requestUrl=PORTAL_URL+'/duit-interesse.html?token='+encodeURIComponent(token);
-   const final=compose(c,p,requestUrl);
+   const final=compose(c,p);
    let delivery;
    try{delivery=await deliver(db,{to:p.email,subject:final.subject,body:final.body,html:final.html,
      user_id:p.id,kind:'prospect_cta_followup',force:false});}
