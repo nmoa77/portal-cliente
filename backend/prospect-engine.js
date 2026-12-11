@@ -66,7 +66,7 @@ async function discover({limit=250,fetcher=globalThis.fetch,onProgress}={}){
    progress.pagesDone++;progress.checked++;
    emit('extracting',source);
    // As fichas individuais também contam como fontes públicas.
-   await collect([...identify(page.html,source),...fromProfile(page.html,source,page.url)]);
+   await collect([...identify(page.html,source),...(source.follow===false?fromProfile(page.html,source,page.url):[])]);
    if(!stopped){
     const detailLinks=source.follow===false?[]:findLinks(page.html,page.url,{limit:Math.min(28,source.maxDetails||18)});
     progress.pagesTotal+=detailLinks.length;
