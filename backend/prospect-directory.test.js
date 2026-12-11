@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const {headingCards}=require('./prospect-directory');
 const {findLinks}=require('./prospect-detail');
 
-test('Benedita: extract multiple professional emails from one directory page',()=>{
+test('Benedita: extract public business emails from one directory page including free email domains',()=>{
  const source={url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita, Leiria'};
  const html='<main>'+
   '<h4>MERCADINHO AVENIDA - MERCEARIA</h4><p>email: mercadinhodaavenida2024@gmail.com</p>'+
@@ -12,8 +12,8 @@ test('Benedita: extract multiple professional emails from one directory page',()
   '<h4>ESTÚDIO VIDRO</h4><p>email: info@estudiovidro.pt</p>'+
   '<h4>MLP BARREIRO - ELECTRODOMÉSTICOS</h4><p>email: mlpbarreiro@gmail.com</p></main>';
  const result=headingCards(html,source);
- assert.deepEqual(result.map(x=>x.email),['geral@clinicadorio.pt','info@estudiovidro.pt']);
- assert.equal(result[0].company,'CLÍNICA DO RIO');
+ assert.deepEqual(result.map(x=>x.email),['mercadinhodaavenida2024@gmail.com','geral@clinicadorio.pt','info@estudiovidro.pt','mlpbarreiro@gmail.com']);
+ assert.equal(result[0].company,'MERCADINHO AVENIDA - MERCEARIA');
  assert.equal(result[0].location,'Benedita, Leiria');
 });
 test('Reject directory links that are email addresses or tracking tokens',()=>{
