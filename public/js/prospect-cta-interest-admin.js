@@ -141,7 +141,7 @@
    '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
-   '<p class="ci-note">Utiliza o template HTML oficial DUIT Design, com topo, logótipo, oferta dos 84 €, vantagens, assinatura e rodapé. O botão leva à página final; só a aceitação cria uma adesão por formalizar (não um Lead nem uma subscrição).</p></div>+'
+   '<p class="ci-note">Utiliza o template HTML oficial DUIT Design, com topo, logótipo, oferta dos 84 €, vantagens, assinatura e rodapé. O botão leva à página final; só a aceitação cria uma adesão por formalizar (não um Lead nem uma subscrição).</p></div>'+
    '<div><div class="ci-label">Pré-visualização do HTML oficial DUIT Design</div><div class="ci-preview" data-preview>'+
    '<div class="ci-muted" style="margin-bottom:10px">Exemplo demonstrativo com o topo, logótipo, oferta, assinatura e rodapé. O link real só é gerado após confirmar o envio.</div>'+
    '<iframe title="Exemplo de email DUIT Design" data-mail-preview sandbox="" referrerpolicy="no-referrer" loading="lazy" style="display:block;width:100%;height:740px;background:#fff;border:1px solid #e4e9e9;border-radius:9px"></iframe></div>'+
