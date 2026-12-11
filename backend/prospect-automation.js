@@ -6,47 +6,70 @@ const {importCandidates}=require('./prospect-import');
 
 function register(app){
  db.exec(
-  "CREATE TABLE IF NOT EXISTS prospect_auto_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);"+
+  "CREATE TABLE IF NOT EXISTS prospect_auto_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL);"+
   "CREATE TABLE IF NOT EXISTS prospect_auto_runs ("+
-  "id INTEGER PRIMARY KEY AUTOINCREMENT, mode TEXT NOT NULL, schedule_key TEXT UNIQUE,"+
-  "status TEXT NOT NULL DEFAULT 'running', sources_checked INTEGER NOT NULL DEFAULT 0,"+
-  "candidates_found INTEGER NOT NULL DEFAULT 0, imported INTEGER NOT NULL DEFAULT 0,"+
-  "skipped INTEGER NOT NULL DEFAULT 0, error_count INTEGER NOT NULL DEFAULT 0,"+
-  "errors_json TEXT, started_at TEXT NOT NULL DEFAULT (datetime('now')),"+
+  "id INTEGER PRIMARY KEY AUTOINCREMENT,mode TEXT NOT NULL,schedule_key TEXT UNIQUE,"+
+  "status TEXT NOT NULL DEFAULT 'running',sources_checked INTEGER NOT NULL DEFAULT 0,"+
+  "candidates_found INTEGER NOT NULL DEFAULT 0,imported INTEGER NOT NULL DEFAULT 0,"+
+  "skipped INTEGER NOT NULL DEFAULT 0,error_count INTEGER NOT NULL DEFAULT 0,"+
+  "errors_json TEXT,progress_json TEXT,started_at TEXT NOT NULL DEFAULT (datetime('now')),"+
   "finished_at TEXT);"
  );
+ const columns=new Set(db.prepare('PRAGMA table_info(prospect_auto_runs)').all().map(x=>x.name));
+ if(!columns.has('progress_json'))db.exec('ALTER TABLE prospect_auto_runs ADD COLUMN progress_json TEXT');
  db.prepare("INSERT OR IGNORE INTO prospect_auto_settings(key,value) VALUES ('enabled','1')").run();
- // Reinícios deixam histórico claro; contactos só são importados em transação.
- db.prepare("UPDATE prospect_auto_runs SET status='interrupted',finished_at=datetime('now') WHERE status='running' AND started_at < datetime('now','-30 minutes')").run();
+ // Uma execução interrompida por reinício não pode ficar eternamente 'em curso'.
+ db.prepare("UPDATE prospect_auto_runs SET status='interrupted',finished_at=datetime('now') WHERE status='running'").run();
  let inFlight=false;
  const getEnabled=()=>db.prepare("SELECT value FROM prospect_auto_settings WHERE key='enabled'").get()?.value==='1';
+ const recentSql='SELECT id,mode,status,started_at,finished_at,sources_checked,candidates_found,imported,skipped,error_count,errors_json,progress_json FROM prospect_auto_runs ORDER BY id DESC LIMIT 10';
  function summary(){
-  const recent=db.prepare('SELECT id,mode,status,started_at,finished_at,sources_checked,candidates_found,imported,skipped,error_count,errors_json FROM prospect_auto_runs ORDER BY id DESC LIMIT 10').all();
-  return {enabled:getEnabled(),running:inFlight||recent.some(x=>x.status==='running'),timezone:'Europe/Lisbon',
-    schedule:'Dias úteis, 09:00 (Lisboa)',target:100,recent};
+  const recent=db.prepare(recentSql).all().map(x=>{
+   let progress=null,errors=[];
+   try{progress=x.progress_json?JSON.parse(x.progress_json):null;}catch(_){}
+   try{errors=x.errors_json?JSON.parse(x.errors_json):[];}catch(_){}
+   return {...x,progress,errors:Array.isArray(errors)?errors.slice(-15):[]};
+  });
+  return {enabled:getEnabled(),running:inFlight,timezone:'Europe/Lisbon',
+   schedule:'Dias úteis, 09:00 (Lisboa)',target:100,recent};
  }
+ const updateProgress=db.prepare("UPDATE prospect_auto_runs SET sources_checked=?,candidates_found=?,error_count=?,progress_json=?,errors_json=? WHERE id=?");
+ const finish=db.prepare("UPDATE prospect_auto_runs SET status='completed',sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,progress_json=?,finished_at=datetime('now') WHERE id=?");
  async function runJob(id){
+  let progress=null,lastWrite=0,lastSignature='';
+  function onProgress(p){
+   progress=p;
+   const now=Date.now();
+   const signature=[p.phase,p.sourcesDone,p.pagesDone,p.currentSource,p.errors].join('|');
+   if(signature===lastSignature&&now-lastWrite<800)return;
+   lastSignature=signature;lastWrite=now;
+   updateProgress.run(p.pagesDone||0,p.found||0,p.errors||0,JSON.stringify(p),
+    JSON.stringify(p.lastErrors||[]).slice(0,10000),id);
+  }
   try{
-   const result=await discover({limit:300,onProgress:p=>{
-    db.prepare('UPDATE prospect_auto_runs SET sources_checked=?,candidates_found=?,error_count=? WHERE id=?')
-      .run(p.checked,p.found,p.errors,id);
-   }});
-   const save=importCandidates(result.candidates,{limit:100});
-   const errors=result.errors.concat(save.issues);
-   db.prepare("UPDATE prospect_auto_runs SET status='completed',sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,finished_at=datetime('now') WHERE id=?")
-    .run(result.checked,result.candidates.length,save.imported,save.skipped,errors.length,
-      JSON.stringify(errors).slice(0,20000),id);
-   console.log('[prospect-auto] pesquisa concluída:',{id,found:result.candidates.length,imported:save.imported,errors:errors.length});
+   const result=await discover({limit:300,onProgress});
+   const importing={...result.progress,phase:'importing',currentSource:'A guardar no CRM',sourceUrl:'',lastErrors:result.errors.slice(-6)};
+   onProgress(importing);
+   const saved=importCandidates(result.candidates,{limit:100});
+   const errors=result.errors.concat(saved.issues);
+   const completed={...result.progress,phase:'completed',currentSource:'',sourceUrl:'',
+    found:result.candidates.length,imported:saved.imported,skipped:saved.skipped,
+    errors:errors.length,lastErrors:errors.slice(-6)};
+   finish.run(result.progress.pagesDone,result.candidates.length,saved.imported,saved.skipped,
+    errors.length,JSON.stringify(errors).slice(0,22000),JSON.stringify(completed),id);
+   console.log('[prospect-auto] pesquisa concluída:',{id,found:result.candidates.length,
+    imported:saved.imported,skipped:saved.skipped,errors:errors.length});
   }catch(e){
-   const msg=String(e&&e.stack||e).slice(0,2000);
-   db.prepare("UPDATE prospect_auto_runs SET status='failed',errors_json=?,error_count=error_count+1,finished_at=datetime('now') WHERE id=?")
-    .run(JSON.stringify([{error:msg}]),id);
+   const msg=String(e&&e.stack||e).slice(0,1500);
+   const failed={...(progress||{}),phase:'failed',lastErrors:[{error:msg}]};
+   db.prepare("UPDATE prospect_auto_runs SET status='failed',errors_json=?,progress_json=?,error_count=error_count+1,finished_at=datetime('now') WHERE id=?")
+    .run(JSON.stringify([{error:msg}]),JSON.stringify(failed),id);
    console.warn('[prospect-auto] falha:',msg);
   }finally{inFlight=false;}
  }
  function launch(mode,scheduleKey){
   if(inFlight)return {error:'Já existe uma pesquisa em curso',code:409};
-  const active=db.prepare("SELECT id FROM prospect_auto_runs WHERE status='running' AND started_at >= datetime('now','-30 minutes') LIMIT 1").get();
+  const active=db.prepare("SELECT id FROM prospect_auto_runs WHERE status='running' LIMIT 1").get();
   if(active)return {error:'Já existe uma pesquisa em curso',code:409};
   let id;
   try{
@@ -57,7 +80,6 @@ function register(app){
    throw e;
   }
   inFlight=true;
-  // A execução corre no servidor; o pedido HTTP devolve imediatamente o ID.
   Promise.resolve().then(()=>runJob(id));
   return {id,status:'running',mode};
  }
@@ -79,24 +101,21 @@ function register(app){
    .formatToParts(new Date());
   const data=Object.fromEntries(parts.map(x=>[x.type,x.value]));
   return {date:data.year+'-'+data.month+'-'+data.day,
-    weekday:data.weekday,hour:Number(data.hour),minute:Number(data.minute)};
+   weekday:data.weekday,hour:Number(data.hour),minute:Number(data.minute)};
  }
  function tick(){
   if(!getEnabled()||inFlight)return;
   const t=lisbonNow();
-  if(!['Mon','Tue','Wed','Thu','Fri'].includes(t.weekday))return;
-  // Permite recuperar execução após deploy/reinício entre 09:00 e 11:59.
-  if(t.hour<9||t.hour>=12)return;
+  if(!['Mon','Tue','Wed','Thu','Fri'].includes(t.weekday)||t.hour<9||t.hour>=12)return;
   const key='weekday-'+t.date;
   if(db.prepare('SELECT id FROM prospect_auto_runs WHERE schedule_key=?').get(key))return;
   const result=launch('scheduled',key);
   if(result.error&&!/já existe/i.test(result.error))console.warn('[prospect-auto]',result.error);
  }
- const timer=setInterval(()=>{try{tick();}catch(e){console.warn('[prospect-auto] agenda:',e.message);}},60*1000);
+ const timer=setInterval(()=>{try{tick();}catch(e){console.warn('[prospect-auto] agenda:',e.message);}},60000);
  if(typeof timer.unref==='function')timer.unref();
- // Verifica pouco depois do arranque; sem envio automático de emails.
- const first=setTimeout(()=>{try{tick();}catch(e){console.warn('[prospect-auto] início:',e.message);}},10000);
+ const first=setTimeout(()=>{try{tick();}catch(e){console.warn('[prospect-auto] arranque:',e.message);}},10000);
  if(typeof first.unref==='function')first.unref();
- console.log('[prospect-auto] módulo registado; agenda dias úteis às 09:00 Europe/Lisbon; sem emails automáticos');
+ console.log('[prospect-auto] agenda 09:00 dias úteis Europe/Lisbon; histórico e progresso ativos');
 }
 module.exports=register;
