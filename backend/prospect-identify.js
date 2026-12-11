@@ -18,9 +18,14 @@ function toText(html){
 }
 function getMailtos(html){
  const values=[];
- for(const m of html.matchAll(/href\s*=\s*["']mailto:([^"'?\s<>]+)[^"']*["']/gi)){
+ for(const m of String(html||'').matchAll(/href\s*=\s*["']mailto:([^"'?\s<>]+)[^"']*["']/gi)){
   const v=decode(m[1]).toLowerCase().trim();
   if(v&&!values.includes(v))values.push(v);
+ }
+ // Alguns diretórios imprimem o endereço como texto, sem ligação mailto.
+ for(const m of toText(html).matchAll(/\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi)){
+  const v=m[0].toLowerCase();
+  if(!values.includes(v))values.push(v);
  }
  return values;
 }
@@ -35,7 +40,8 @@ function mainlandLocation(raw,source){
  return '';
 }
 function getCompany(block,email){
- const at=block.toLowerCase().indexOf('mailto:');
+ let at=block.toLowerCase().indexOf('mailto:');
+ if(at<0)at=block.toLowerCase().indexOf(email.toLowerCase());
  if(at<0)return '';
  const before=block.slice(0,at);
  const candidates=[];
@@ -64,9 +70,16 @@ function getWebsite(block,sourceUrl){
 }
 function identify(html,source){
  const found=[],seen=new Set();
- const pattern=/<(article|tr|li)\b[^>]*>[\s\S]{0,6000}?<\/\1>/gi;
- for(const m of String(html||'').matchAll(pattern)){
-  const block=m[0],emails=getMailtos(block);
+ const page=String(html||'');
+ const blocks=[...page.matchAll(/<(article|tr|li)\b[^>]*>[\s\S]{0,6000}?<\/\1>/gi)].map(m=>m[0]);
+ // Fichas construídas com divs: título h2-h4 seguido dos dados até ao próximo título.
+ const headings=[...page.matchAll(/<h[2-4]\b[^>]*>[\s\S]{1,250}?<\/h[2-4]>/gi)];
+ for(let i=0;i<headings.length;i++){
+  const start=headings[i].index,end=headings[i+1]?.index||page.length;
+  if(end-start<=5000)blocks.push(page.slice(start,end));
+ }
+ for(const block of blocks){
+  const emails=getMailtos(block);
   if(emails.length!==1)continue;
   const email=emails[0];
   if(seen.has(email))continue;
