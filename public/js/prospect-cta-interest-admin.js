@@ -71,6 +71,7 @@
   const q=filter.trim().toLocaleLowerCase('pt-PT');
   if(q)rows=rows.filter(x=>[x.name,x.company,x.email,x.sector,x.location].some(t=>String(t||'').toLocaleLowerCase('pt-PT').includes(q)));
   if(stageFilter==='eligible')rows=rows.filter(x=>x.eligible);
+  else if(stageFilter==='converted')rows=rows.filter(x=>x.converted_to_lead);
   else if(stageFilter==='blocked')rows=rows.filter(x=>!x.eligible);
   else if(stageFilter!=='all')rows=rows.filter(x=>x.stage===stageFilter);
   return rows;
@@ -86,9 +87,13 @@
    '<td><strong>'+safe(p.company||p.name||'—')+'</strong><div class="ci-muted">'+safe(p.email)+'</div><div class="ci-muted">'+safe(p.sector||'')+' · '+safe(p.location||'')+'</div></td>'+
    '<td><span class="ci-pill">'+Number(p.cta_click_count||0)+' cliques</span><div class="ci-muted">'+fmt(p.cta_last_clicked_at)+'</div></td>'+
    '<td>'+Number(p.proposal_view_count||0)+' vistas<div class="ci-muted">'+Number(p.email_open_count||0)+' aberturas</div></td>'+
-   '<td><span class="ci-pill '+(p.eligible?'pending':'blocked')+'">'+safe(labels[p.stage]||p.stage)+'</span><div class="ci-muted">'+(p.eligible?'Apto para revisão':safe(p.blocked_reason))+'</div></td>'+
+   '<td><span class="ci-pill '+(p.converted_to_lead?'':p.eligible?'pending':'blocked')+'">'+
+   (p.converted_to_lead?'Lead recebido':safe(labels[p.stage]||p.stage))+'</span><div class="ci-muted">'+
+   (p.converted_to_lead?'Pedido: '+safe(p.requested_service||'Contacto'):
+    p.eligible?'Apto para revisão':safe(p.blocked_reason))+'</div></td>'+
    '<td><div class="ci-muted">'+(p.last_followup_at?'Enviado '+fmt(p.last_followup_at):'Sem seguimento')+'</div><div class="ci-muted">'+(p.next_contact_at?'Próxima: '+safe(p.next_contact_at):'')+'</div></td>'+
-   '<td><button class="ci-btn secondary" type="button" data-edit="'+p.id+'">Gerir</button></td>'+
+   '<td><button class="ci-btn secondary" type="button" data-edit="'+p.id+'">Gerir</button>'+
+   (p.converted_to_lead?' <button class="ci-btn ghost" type="button" data-go-leads>Ver Lead</button>':'')+'</td>'+
    '</tr>').join(''):'<tr><td colspan="7" style="text-align:center;padding:30px;color:#8b989a">Não há contactos com estes filtros.</td></tr>';
  }
  function repaintList(){
@@ -109,12 +114,12 @@
    '<div class="ci-cards">'+
    '<div class="ci-stat"><small>Empresas com CTA clicado</small><strong>'+total+'</strong></div>'+
    '<div class="ci-stat"><small>Elegíveis para avaliação</small><strong>'+data.eligible+'</strong></div>'+
-   '<div class="ci-stat"><small>Excluídos do envio</small><strong>'+data.excluded+'</strong></div>'+
-   '<div class="ci-stat"><small>Seguimentos enviados</small><strong>'+followups+'</strong></div></div>'+
+   '<div class="ci-stat"><small>Seguimentos enviados</small><strong>'+followups+'</strong></div>'+
+   '<div class="ci-stat"><small>Pedidos recebidos / Leads</small><strong style="color:#128b87">'+(data.converted||0)+'</strong></div></div>'+
    '<section class="ci-panel"><h3>Gestão de contactos</h3>'+
    '<p>Selecione os contactos a acompanhar. Os que cancelaram comunicações, responderam ou foram marcados como não contactar ficam bloqueados para campanhas.</p>'+
    '<div class="ci-controls"><input class="ci-input" data-search placeholder="Pesquisar empresa, email ou setor…" value="'+safe(filter)+'">'+
-   '<select class="ci-select" data-stage-filter><option value="all">Todos os estados</option><option value="eligible">Elegíveis</option><option value="blocked">Excluídos</option>'+
+   '<select class="ci-select" data-stage-filter><option value="all">Todos os estados</option><option value="eligible">Elegíveis</option><option value="converted">Pedidos / Leads</option><option value="blocked">Excluídos</option>'+
    stages.map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select>'+
    '<button class="ci-btn secondary" type="button" data-select-eligible>Selecionar elegíveis</button>'+
    '<button class="ci-btn ghost" type="button" data-clear>Limpar seleção</button></div>'+
@@ -129,7 +134,7 @@
    '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
-   '<p class="ci-note">O email inclui uma opção para deixar de receber comunicações. Os envios ficam registados por empresa.</p></div>'+
+   '<p class="ci-note">Ao enviar, cada empresa recebe um botão personalizado «Quero uma sugestão para a minha empresa» que abre uma página curta de pedido de contacto. Os envios têm opção para cancelar comunicações e ficam registados por empresa.</p></div>'+
    '<div><div class="ci-label">Pré-visualização da campanha</div><div class="ci-preview" data-preview>'+
    'Selecione os destinatários e clique em «Validar e pré-visualizar». Nenhuma mensagem é enviada nesta fase.</div>'+
    '<div class="ci-actions"><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
@@ -162,6 +167,7 @@
     preview=null;root().querySelector('[data-send-btn]').disabled=true;repaintList();
    }else if(b.matches('[data-clear]')){selected.clear();preview=null;root().querySelector('[data-send-btn]').disabled=true;repaintList();}
    else if(b.matches('[data-edit]'))edit(Number(b.dataset.edit));
+   else if(b.matches('[data-go-leads]')&&typeof window.go==='function')window.go('leads');
    else if(b.matches('[data-save-draft]'))await saveDraft();
    else if(b.matches('[data-preview-btn]'))await validate();
    else if(b.matches('[data-send-btn]'))await send();
@@ -226,7 +232,7 @@
    el.querySelector('[data-preview]').innerHTML=
     '<strong>Selecionados: '+result.count+' · Elegíveis: '+result.ready_count+' · Excluídos: '+result.blocked.length+'</strong>'+
     '<div style="margin:6px 0 12px">Disponíveis para esta ronda: <strong>'+remain+'</strong></div>'+
-    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre>':'Nenhum contacto elegível neste grupo.')+
+    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre><div style="padding:12px;background:#fff2b7;border-radius:8px;font-weight:800;text-align:center;margin:12px 0">Quero uma sugestão para a minha empresa</div><div class="ci-muted">O botão terá uma ligação individual e segura para cada empresa.</div>':'Nenhum contacto elegível neste grupo.')+
     (result.blocked.length?'<details><summary>Ver contactos bloqueados ('+result.blocked.length+')</summary>'+
      result.blocked.slice(0,30).map(x=>'<div>'+safe(x.company||x.id)+' — '+safe(x.reason)+'</div>').join('')+'</details>':'');
    el.querySelector('[data-send-btn]').disabled=remain<1;
