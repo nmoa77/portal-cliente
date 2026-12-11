@@ -92,7 +92,13 @@
   const stateLabels={running:'A pesquisar',completed:'Concluída',no_new:'Sem novos contactos',blocked:'Google limitado e sem contactos novos',failed:'Falhou',interrupted:'Interrompida'};
   const completedLabel=row.status==='completed'?(Number(row.imported||0)===0?'Concluída sem novos contactos':Number(row.error_count||0)>0?'Concluída com avisos':'Concluída'):(stateLabels[row.status]||row.status);
   state.textContent=completedLabel+' · '+fmt(row.started_at);
-  metrics.textContent='Encontrados: '+(row.candidates_found||0)+' · Importados: '+(row.imported||0)+' · Ignorados: '+(row.skipped||0)+' · Erros: '+(row.error_count||0);
+  metrics.textContent='Última pesquisa — encontrados: '+(row.candidates_found||0)+' · importados: '+(row.imported||0)+' · ignorados: '+(row.skipped||0)+' · erros: '+(row.error_count||0);
+  const totals=root.querySelector('[data-crm-total]');
+  const total=Number(data.crmCounts?.total);
+  const fromNera=Number(data.crmCounts?.fromNera);
+  totals.textContent=Number.isFinite(total)
+   ? 'CRM — '+total+' contactos no total'+(Number.isFinite(fromNera)?' · '+fromNera+' provenientes de fontes NERA':'')
+   : '';
   const reasons=p.skipReasons||{};
   const explanation=[
    ['existingEmail','Email existente'],['existingCompany','Empresa existente'],
@@ -190,7 +196,7 @@
    '<div class="duit-auto-top"><div><h3>Prospecção automática DUIT</h3>',
    '<p>Dias úteis às 09:00 · Hora de Lisboa · Pesquisa Google · Até 100 empresas por execução</p>',
    '<div class="duit-auto-info"><span data-dot class="duit-auto-dot"></span><span data-state>A consultar estado…</span></div>',
-   '<div data-result class="duit-auto-result"></div><div class="duit-auto-rotation" data-rotation></div><div class="duit-auto-reasons" data-reasons></div></div>',
+   '<div data-result class="duit-auto-result"></div><div data-crm-total class="duit-auto-result"></div><div class="duit-auto-rotation" data-rotation></div><div class="duit-auto-reasons" data-reasons></div></div>',
    '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
    '<button class="duit-auto-button" type="button" data-start>Pesquisar agora</button></div></div>',
    '<form class="duit-custom-search" data-custom-form autocomplete="off">',
