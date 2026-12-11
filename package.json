@@ -5,7 +5,8 @@
   "main": "backend/run.js",
   "scripts": {
     "start": "node backend/run.js",
-    "dev": "node backend/run.js"
+    "dev": "node backend/run.js",
+    "test": "node --test backend/prospect-identify.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
