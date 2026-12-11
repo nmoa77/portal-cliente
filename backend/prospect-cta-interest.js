@@ -1,0 +1,171 @@
+'use strict';
+// "CTA clicado" é um sinal técnico, não prova de interesse nem consentimento.
+// Segmentar/editar sem emails automáticos. Envio exclusivamente após confirmação.
+const crypto=require('node:crypto');
+const db=require('./db');
+const {requireAdmin}=require('./auth');
+const {deliver}=require('./email');
+
+const STAGES=new Set(['por_analisar','prioritario','contactar','aguardar','em_conversa','proposta','fechado','sem_interesse']);
+const BLOCKED=new Set(['bounced','complained','suppressed','failed']);
+const BATCH_DAILY_CAP=25;
+const clean=(s,n)=>String(s==null?'':s).trim().slice(0,n);
+const escapeHtml=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const personalized=(s,r)=>String(s||'').replace(/\{empresa\}/gi,r.company||r.name||'sua empresa').replace(/\{nome\}/gi,r.name||'');
+const emailOK=s=>/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(String(s||''));
+function installSchema(){
+ db.exec(
+  "CREATE TABLE IF NOT EXISTS email_unsubscribes(email TEXT PRIMARY KEY COLLATE NOCASE,created_at TEXT DEFAULT(datetime('now')));"+
+  "CREATE TABLE IF NOT EXISTS prospect_cta_followups("+
+  "user_id INTEGER PRIMARY KEY,stage TEXT NOT NULL DEFAULT 'por_analisar',"+
+  "notes TEXT NOT NULL DEFAULT '',next_contact_at TEXT,last_followup_at TEXT,"+
+  "last_campaign_hash TEXT,last_subject TEXT,last_send_status TEXT,last_resend_id TEXT,"+
+  "last_error TEXT,updated_at TEXT NOT NULL DEFAULT(datetime('now')),"+
+  "FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);"+
+  "CREATE TABLE IF NOT EXISTS prospect_cta_followup_sends("+
+  "id INTEGER PRIMARY KEY AUTOINCREMENT,user_id INTEGER NOT NULL,"+
+  "campaign_hash TEXT NOT NULL,subject TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'sending',"+
+  "resend_id TEXT,error TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')),"+
+  "sent_at TEXT,updated_at TEXT NOT NULL DEFAULT(datetime('now')),"+
+  "UNIQUE(user_id,campaign_hash),"+
+  "FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);"+
+  "CREATE INDEX IF NOT EXISTS idx_cta_followup_sends_date ON prospect_cta_followup_sends(sent_at);"
+ );
+}
+const rowSQL=[
+ "SELECT u.id,u.name,u.company,u.email,u.phone,c.sector,c.location,c.lead_status,",
+ "c.outreach_response,c.outreach_question,c.cta_click_count,c.cta_first_clicked_at,c.cta_last_clicked_at,",
+ "c.cta_target_url,c.proposal_view_count,c.email_open_count,c.email_sent_at,c.resend_status,",
+ "COALESCE(f.stage,'por_analisar') stage,COALESCE(f.notes,'') followup_notes,f.next_contact_at,",
+ "f.last_followup_at,f.last_subject,f.last_send_status,f.last_error,",
+ "EXISTS(SELECT 1 FROM email_unsubscribes x WHERE lower(trim(x.email))=lower(trim(u.email))) unsubscribed,",
+ "EXISTS(SELECT 1 FROM deleted_prospects d WHERE lower(trim(d.email))=lower(trim(u.email))",
+ "OR (COALESCE(trim(d.company),'')<>'' AND lower(trim(d.company))=lower(trim(u.company)))) do_not_contact,",
+ "EXISTS(SELECT 1 FROM landing_page_leads ll WHERE ll.user_id=u.id) submitted_lead",
+ "FROM users u JOIN prospect_crm c ON c.user_id=u.id",
+ "LEFT JOIN prospect_cta_followups f ON f.user_id=u.id",
+ "WHERE u.is_prospect=1 AND COALESCE(c.cta_click_count,0)>0"
+].join(' ');
+function reason(r){
+ if(r.unsubscribed)return 'Cancelou as comunicações';
+ if(r.do_not_contact)return 'Não contactar';
+ if(!emailOK(r.email))return 'Email inválido';
+ if(r.submitted_lead)return 'Já enviou um formulário';
+ if(String(r.outreach_response||'').trim()||String(r.outreach_question||'').trim())return 'Já respondeu à abordagem';
+ if(r.lead_status==='sem_interesse'||r.stage==='sem_interesse')return 'Sem interesse';
+ if(['em_conversa','proposta','fechado'].includes(r.stage)||['respondeu','interessado','proposta'].includes(r.lead_status))return 'Já em acompanhamento individual';
+ if(BLOCKED.has(String(r.resend_status||'').toLowerCase()))return 'Envio bloqueado pelo fornecedor';
+ if(r.last_followup_at)return 'Já recebeu seguimento CTA';
+ return '';
+}
+function list(){
+ const rows=db.prepare(rowSQL+' ORDER BY c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
+  ...row,blocked_reason:reason(row),eligible:!reason(row)
+ }));
+ return {count:rows.length,eligible:rows.filter(x=>x.eligible).length,
+  excluded:rows.filter(x=>!x.eligible).length,rows};
+}
+function limits(){
+ const followups=Number(db.prepare("SELECT COUNT(*) n FROM prospect_cta_followup_sends WHERE status='sent' AND date(sent_at)=date('now')").get().n||0);
+ const monthly=Number(db.prepare("SELECT COUNT(*) n FROM prospect_cta_followup_sends WHERE status='sent' AND strftime('%Y-%m',sent_at)=strftime('%Y-%m','now')").get().n||0);
+ const dailyExisting=Number(db.prepare("SELECT COUNT(*) n FROM prospect_crm WHERE email_sent_at IS NOT NULL AND date(email_sent_at)=date('now')").get().n||0);
+ const monthlyExisting=Number(db.prepare("SELECT COUNT(*) n FROM prospect_crm WHERE email_sent_at IS NOT NULL AND strftime('%Y-%m',email_sent_at)=strftime('%Y-%m','now')").get().n||0);
+ return {sent_today:followups,daily_cap:BATCH_DAILY_CAP,
+  daily_remaining:Math.max(0,Math.min(BATCH_DAILY_CAP-followups,100-dailyExisting-followups)),
+  monthly_remaining:Math.max(0,3000-monthlyExisting-monthly)};
+}
+const DEFAULT_SUBJECT='Uma questão rápida sobre a {empresa}';
+const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nGostaria de perceber se há alguma necessidade de design ou comunicação em que possamos ajudar a {empresa}.\n\nPodemos trabalhar a identidade visual, materiais gráficos ou a comunicação digital, consoante as prioridades da sua empresa.\n\nSe fizer sentido, basta responder a este email com a área que gostaria de melhorar. Terei todo o gosto em apresentar uma sugestão concreta.\n\nCumprimentos,\nNuno\nDUIT';
+function campaign(body){
+ const subject=clean(body?.subject,180),message=clean(body?.body,5000);
+ if(subject.length<5||message.length<35)throw Object.assign(Error('Indique um assunto e uma mensagem de seguimento.'),{http:400});
+ if(/[\r\n]/.test(subject))throw Object.assign(Error('O assunto não pode conter quebras de linha.'),{http:400});
+ return {subject,body:message,hash:crypto.createHash('sha256').update(subject+'\n'+message).digest('hex')};
+}
+function compose(c,r){
+ const subject=personalized(c.subject,r),body=personalized(c.body,r);
+ const html='<!doctype html><html lang="pt"><body style="margin:0;padding:24px;background:#f7f8f8;color:#233338;font-family:Arial,sans-serif">'+
+ '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'+
+ '<table role="presentation" width="580" style="max-width:580px;width:100%;background:#fff;border-radius:14px;overflow:hidden">'+
+ '<tr><td style="padding:24px 30px;border-top:5px solid #ffd200"><div style="font-size:23px;font-weight:800">DUIT<span style="color:#16b3b1">.</span></div></td></tr>'+
+ '<tr><td style="padding:0 30px 28px;line-height:1.75;font-size:15px;white-space:pre-line">'+escapeHtml(body)+'</td></tr>'+
+ '<tr><td style="padding:20px 30px;border-top:1px solid #edf1f1;font-size:12px;color:#7c898c">DUIT · Design com método</td></tr>'+
+ '</table></td></tr></table></body></html>';
+ return {subject,body,html};
+}
+module.exports=function registerCtaInterest(app){
+ installSchema();
+ app.get('/api/crm/cta-interest',requireAdmin,(_req,res)=>{
+  try{res.json({...list(),send_limit:limits(),defaults:{subject:DEFAULT_SUBJECT,body:DEFAULT_BODY}});}
+  catch(e){console.error('[cta-interest] list:',e.message);res.status(500).json({error:'Não foi possível carregar o grupo de CTA.'});}
+ });
+ app.patch('/api/crm/cta-interest/:id',requireAdmin,(req,res)=>{
+  try{
+   const id=Number(req.params.id),stage=clean(req.body?.stage,30),notes=clean(req.body?.notes,1600);
+   const next=clean(req.body?.next_contact_at,10);
+   if(!Number.isSafeInteger(id)||id<1||!STAGES.has(stage)||(next&&!/^\d{4}-\d{2}-\d{2}$/.test(next)))
+    return res.status(400).json({error:'Estado ou data inválidos.'});
+   if(!db.prepare(rowSQL+' AND u.id=?').get(id))return res.status(404).json({error:'Contacto CTA não encontrado.'});
+   db.prepare("INSERT INTO prospect_cta_followups(user_id,stage,notes,next_contact_at) VALUES (?,?,?,?) "+
+    "ON CONFLICT(user_id) DO UPDATE SET stage=excluded.stage,notes=excluded.notes,next_contact_at=excluded.next_contact_at,updated_at=datetime('now')")
+    .run(id,stage,notes,next||null);
+   res.json({ok:true,id,stage,notes,next_contact_at:next||null});
+  }catch(e){res.status(500).json({error:'Não foi possível guardar o acompanhamento.'});}
+ });
+ app.post('/api/crm/cta-interest/preview',requireAdmin,(req,res)=>{
+  try{
+   const c=campaign(req.body),ids=[...new Set((Array.isArray(req.body?.ids)?req.body.ids:[]).map(Number))].filter(Number.isSafeInteger);
+   if(ids.length>100)throw Object.assign(Error('Selecione no máximo 100 contactos.'),{http:400});
+   const selected=list().rows.filter(r=>ids.includes(r.id)),ready=selected.filter(r=>r.eligible),blocked=selected.filter(r=>!r.eligible);
+   res.json({count:selected.length,ready_count:ready.length,
+    ready:ready.map(r=>({id:r.id,company:r.company,email:r.email,subject:personalized(c.subject,r)})),
+    blocked:blocked.map(r=>({id:r.id,company:r.company,reason:r.blocked_reason})),limit:limits(),
+    example:ready.length?compose(c,ready[0]):null});
+  }catch(e){res.status(e.http||400).json({error:e.message});}
+ });
+ app.post('/api/crm/cta-interest/send-one',requireAdmin,async(req,res)=>{
+  try{
+   if(req.body?.confirm!=='ENVIAR'||req.body?.legal_basis_confirmed!==true)
+    return res.status(400).json({error:'Confirme expressamente o envio e a base legal de contacto.'});
+   const id=Number(req.body?.id);
+   if(!Number.isSafeInteger(id)||id<1)return res.status(400).json({error:'Contacto inválido.'});
+   const c=campaign(req.body),p=db.prepare(rowSQL+' AND u.id=?').get(id);
+   if(!p)return res.status(404).json({error:'Contacto CTA não encontrado.'});
+   const blocked=reason(p);
+   if(blocked)return res.status(409).json({error:'Envio bloqueado: '+blocked});
+   const remaining=limits();
+   if(remaining.daily_remaining<1||remaining.monthly_remaining<1)
+    return res.status(429).json({error:'Limite de envio atingido. Retome noutro dia.'});
+   const existing=db.prepare("SELECT status FROM prospect_cta_followup_sends WHERE user_id=? AND campaign_hash=?").get(id,c.hash);
+   if(existing&&existing.status!=='failed')return res.status(409).json({error:'Este email já foi enviado ou está em curso para esta empresa.'});
+   if(existing){
+    db.prepare("UPDATE prospect_cta_followup_sends SET status='sending',error=NULL,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?").run(id,c.hash);
+   }else{
+    db.prepare("INSERT INTO prospect_cta_followup_sends(user_id,campaign_hash,subject,status) VALUES (?,?,?,'sending')").run(id,c.hash,personalized(c.subject,p));
+   }
+   const final=compose(c,p);
+   let delivery;
+   try{delivery=await deliver(db,{to:p.email,subject:final.subject,body:final.body,html:final.html,
+     user_id:p.id,kind:'prospect_cta_followup',force:false});}
+   catch(e){delivery={sent:false,error:e.message,status:'failed'};}
+   if(!delivery?.sent){
+    const err=clean(delivery?.error||delivery?.status||'Não confirmado pelo fornecedor.',350);
+    db.prepare("UPDATE prospect_cta_followup_sends SET status='failed',error=?,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?").run(err,id,c.hash);
+    return res.status(502).json({error:'Email não enviado: '+err});
+   }
+   db.transaction(()=>{
+    db.prepare("UPDATE prospect_cta_followup_sends SET status='sent',resend_id=?,sent_at=datetime('now'),updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?")
+     .run(delivery.id||null,id,c.hash);
+    db.prepare("INSERT INTO prospect_cta_followups(user_id,stage,last_followup_at,last_campaign_hash,last_subject,last_send_status,last_resend_id,next_contact_at) "+
+     "VALUES (?,'aguardar',datetime('now'),?,?,?,?,date('now','+7 days')) "+
+     "ON CONFLICT(user_id) DO UPDATE SET stage=CASE WHEN stage IN ('por_analisar','prioritario','contactar') THEN 'aguardar' ELSE stage END,"+
+     "last_followup_at=datetime('now'),last_campaign_hash=excluded.last_campaign_hash,"+
+     "last_subject=excluded.last_subject,last_send_status=excluded.last_send_status,last_resend_id=excluded.last_resend_id,"+
+     "next_contact_at=COALESCE(prospect_cta_followups.next_contact_at,date('now','+7 days')),updated_at=datetime('now')")
+     .run(id,c.hash,final.subject,delivery.status||'sent',delivery.id||null);
+   })();
+   res.json({ok:true,id,status:delivery.status||'sent',sent_at:new Date().toISOString(),limit:limits()});
+  }catch(e){console.error('[cta-interest] send-one:',e.code||'',e.message);
+   res.status(e.http||500).json({error:e.http?e.message:'Falha no envio. Confirme o histórico antes de repetir.'});}
+ });
+};
