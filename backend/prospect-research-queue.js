@@ -68,7 +68,7 @@ function plan(db,{queries=9,seeds=3}={}){
  // Marcar já no início evita repetir temas se houver reinício do servidor.
  const mark=db.prepare("UPDATE prospect_research_topics SET used=used+1,last_attempt=datetime('now'),error=NULL WHERE id=?");
  db.transaction(()=>{for(const t of selected)mark.run(t.id);})();
- const items=getSources().filter(x=>!seenRecently(db,x.url,21)).slice(0,Math.max(0,Math.min(5,seeds)));
+ const items=getSources().filter(x=>!seenRecently(db,x.url,21)).slice(0,Math.max(0,Math.min(20,Number(seeds)||0)));
  return {queries:selected.map(x=>({...x})),sources:items,remaining:db.prepare('SELECT COUNT(*) c FROM prospect_research_topics WHERE used=(SELECT MIN(used) FROM prospect_research_topics)').get().c};
 }
 function releaseUnusedTopics(db,topics,attempted){
