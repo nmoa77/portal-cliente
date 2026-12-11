@@ -66,7 +66,7 @@
   const date=new Date(String(s).replace(' ','T')+'Z');
   return Number.isNaN(date.getTime())?String(s):date.toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'});
  }
- const phases={searching:'A pesquisar no Google por região e setor',search_done:'Nova pesquisa concluída',preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
+ const phases={google_unavailable:'Google indisponível: a consultar diretórios empresariais',searching:'A pesquisar no Google por região e setor',search_done:'Nova pesquisa concluída',preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
  function elapsed(start){
   const seconds=Math.max(0,Math.floor((Date.now()-start)/1000));
   return Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s';
@@ -87,7 +87,7 @@
    loader.hidden=true;root.querySelector('[data-errors]').hidden=true;
    return;
   }
-  const stateLabels={running:'A pesquisar',completed:'Concluída',failed:'Falhou',interrupted:'Interrompida'};
+  const stateLabels={running:'A pesquisar',completed:'Concluída',no_new:'Sem novos contactos',blocked:'Google limitado e sem contactos novos',failed:'Falhou',interrupted:'Interrompida'};
   const completedLabel=row.status==='completed'?(Number(row.imported||0)===0?'Concluída sem novos contactos':Number(row.error_count||0)>0?'Concluída com avisos':'Concluída'):(stateLabels[row.status]||row.status);
   state.textContent=completedLabel+' · '+fmt(row.started_at);
   metrics.textContent='Encontrados: '+(row.candidates_found||0)+' · Importados: '+(row.imported||0)+' · Ignorados: '+(row.skipped||0)+' · Erros: '+(row.error_count||0);
@@ -96,7 +96,7 @@
    ['existingEmail','Email existente'],['existingCompany','Empresa existente'],
    ['existingWebsite','Site existente'],['previouslyDeleted','Apagado anteriormente'],['invalid','Dados incompletos']
   ].filter(pair=>Number(reasons[pair[0]]||0)>0).map(pair=>pair[1]+': '+reasons[pair[0]]);
-  root.querySelector('[data-reasons]').textContent=explanation.length?'Contactos ignorados — '+explanation.join(' · '):'';
+  root.querySelector('[data-reasons]').textContent=[p.resultMessage,explanation.length?'Contactos ignorados — '+explanation.join(' · '):''].filter(Boolean).join(' · ');
   const rotation=root.querySelector('[data-rotation]');
   if(row.custom_value){
    const parts=['Pesquisa escolhida: '+row.custom_value];
@@ -109,6 +109,7 @@
    parts.push('Pesquisas por região/setor: '+(p.queriesDone||0)+'/'+p.queriesTotal);
    parts.push('Novas páginas encontradas: '+(p.discoveredUrls||0));
    parts.push('URLs já analisados anteriormente: '+(p.alreadyResearched||0));
+   if(p.googleStatus==='unavailable')parts.push('Google limitado — pesquisa continuada em diretórios públicos');
    rotation.textContent=parts.join(' · ');
   }else if(data.rotation&&data.rotation.topicsTotal){
    rotation.textContent='Rotação por '+data.rotation.topicsTotal+' combinações de região/setor disponível para novas pesquisas.';
