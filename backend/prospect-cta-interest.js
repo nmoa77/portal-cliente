@@ -4,7 +4,7 @@
 const crypto=require('node:crypto');
 const db=require('./db');
 const {requireAdmin}=require('./auth');
-const {deliver}=require('./email');
+const {deliver,T}=require('./email');
 
 const STAGES=new Set(['por_analisar','prioritario','contactar','aguardar','em_conversa','proposta','adesao_pendente','fechado','sem_interesse']);
 const BLOCKED=new Set(['bounced','complained','suppressed','failed']);
@@ -113,8 +113,8 @@ function limits(){
   daily_remaining:Math.max(0,Math.min(BATCH_DAILY_CAP-followups,100-dailyExisting-followups)),
   monthly_remaining:Math.max(0,3000-monthlyExisting-monthly)};
 }
-const DEFAULT_SUBJECT='DUIT Design — o seu designer por um valor mensal';
-const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nPartilhei recentemente a proposta DUIT Design: ter um designer para acompanhar os materiais gráficos da sua empresa, por um único valor mensal, sem pedir orçamentos a cada trabalho incluído.\n\nGostaria de deixar-lhe acesso direto à oferta de adesão: 30% de desconto no primeiro mês. Pode consultar o valor, o compromisso mínimo e todas as condições no botão abaixo.\n\nSe fizer sentido para a {empresa}, confirme o interesse na página. Se tiver alguma dúvida, pode responder diretamente a este email.\n\nCumprimentos,\nNuno · DUIT';
+const DEFAULT_SUBJECT='DUIT Design — visitou a nossa página. Quer avançar?';
+const DEFAULT_BODY='Já teve oportunidade de visitar a nossa página DUIT Design. Quer dar o próximo passo e ter um designer a acompanhar a comunicação gráfica da {empresa}?\n\nA oferta de adesão continua disponível: 30% de desconto no primeiro mês e um valor mensal fixo para as necessidades gráficas correntes.\n\nVeja abaixo os valores e as condições. Se fizer sentido, avance diretamente para a página final e confirme a oferta. Se tiver dúvidas, basta responder a este email.';
 function campaign(body){
  const subject=clean(body?.subject,180),message=clean(body?.body,5000);
  if(subject.length<5||message.length<35)throw Object.assign(Error('Indique um assunto e uma mensagem de seguimento.'),{http:400});
@@ -122,26 +122,15 @@ function campaign(body){
  return {subject,body:message,hash:crypto.createHash('sha256').update(subject+'\n'+message).digest('hex')};
 }
 function compose(c,r,offerUrl=''){
- const subject=personalized(c.subject,r);
- const text=personalized(c.body,r);
- const body=text+(offerUrl?'\n\nVer oferta DUIT Design e confirmar interesse: '+offerUrl:'');
- const mailto='mailto:info@duit.pt?subject='+encodeURIComponent('Dúvidas sobre DUIT Design — '+(r.company||r.name||'Empresa'))+
-   '&body='+encodeURIComponent('Olá Nuno,\n\nGostaria de esclarecer uma dúvida sobre a oferta DUIT Design: ');
-
- const html='<!doctype html><html lang="pt"><body style="margin:0;padding:24px;background:#f7f8f8;color:#233338;font-family:Arial,sans-serif">'+
- '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'+
- '<table role="presentation" width="580" style="max-width:580px;width:100%;background:#fff;border-radius:14px;overflow:hidden">'+
- '<tr><td style="padding:24px 30px;border-top:5px solid #ffd200"><div style="font-size:23px;font-weight:800">DUIT<span style="color:#16b3b1">.</span></div></td></tr>'+
- '<tr><td style="padding:0 30px 16px;line-height:1.75;font-size:15px;white-space:pre-line">'+escapeHtml(personalized(c.body,r))+'</td></tr>'+
- '<tr><td align="center" style="padding:3px 30px 28px">'+
- (offerUrl?'<a href="'+escapeHtml(offerUrl)+'" style="display:block;background:#ffd200;color:#111;border-radius:5px;padding:20px 14px;font-size:17px;font-weight:900;text-decoration:none">VER A OFERTA E CONFIRMAR INTERESSE →</a>':
- '<div style="display:block;background:#ffd200;color:#111;border-radius:5px;padding:20px 14px;font-size:17px;font-weight:900">VER A OFERTA E CONFIRMAR INTERESSE →</div>')+
- '<div style="font-size:12px;color:#777;margin-top:10px">30% de desconto no primeiro mês. Consulte as condições antes de confirmar.</div>'+
- '<div style="margin-top:17px;font-size:12px"><a href="'+escapeHtml(mailto)+'" style="color:#33474a;text-decoration:underline">Tenho uma dúvida sobre a oferta</a></div>'+
- '</td></tr>'+
- '<tr><td style="padding:20px 30px;border-top:1px solid #edf1f1;font-size:12px;color:#7c898c">DUIT · Design com método</td></tr>'+
- '</table></td></tr></table></body></html>';
- return {subject,body,html};
+ // Reutiliza o modelo oficial DUIT Design: topo, logo, oferta, benefícios,
+ // assinatura gráfica e rodapé. Não constrói um HTML paralelo.
+ const subject=personalized(c.subject,r).replace(/[\r\n]/g,' ');
+ const message=personalized(c.body,r);
+ const ctaUrl=offerUrl||'#previsualizacao';
+ const template=T.designPriceConfirmation(r.name||'', '', '',{
+  variant:'cta_followup',subject,message,ctaUrl
+ });
+ return {subject:template.subject,body:template.body,html:template.html};
 }
 const SERVICES={
  design:'Design e identidade visual',
@@ -222,7 +211,8 @@ module.exports=function registerCtaInterest(app){
   try{
    const draft=db.prepare('SELECT subject,body,updated_at FROM prospect_cta_campaign_draft WHERE id=1').get()||
     {subject:DEFAULT_SUBJECT,body:DEFAULT_BODY,updated_at:null};
-   res.json({...list(),send_limit:limits(),draft});
+   res.json({...list(),send_limit:limits(),draft,
+    suggested:{subject:DEFAULT_SUBJECT,body:DEFAULT_BODY}});
   }
   catch(e){console.error('[cta-interest] list:',e.message);res.status(500).json({error:'Não foi possível carregar o grupo de CTA.'});}
  });
@@ -278,7 +268,7 @@ module.exports=function registerCtaInterest(app){
    const existing=db.prepare("SELECT status FROM prospect_cta_followup_sends WHERE user_id=? AND campaign_hash=?").get(id,c.hash);
    if(existing&&existing.status!=='failed')return res.status(409).json({error:'Este email já foi enviado ou está em curso para esta empresa.'});
    // Ligação exclusiva para a página FINAL, nunca para a LP de apresentação.
-   // Só a aceitação expressa das condições cria um Lead.
+   // Só a aceitação expressa da oferta cria uma adesão pendente (não Lead).
    const offerToken=crypto.randomBytes(24).toString('hex');
    if(existing){
     db.prepare("UPDATE prospect_cta_followup_sends SET status='sending',error=NULL,conversion_token=?,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?")
