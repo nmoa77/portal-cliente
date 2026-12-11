@@ -1,7 +1,7 @@
 'use strict';
 /* DUIT Design: acesso à página FINAL para contactos que já clicaram no CTA inicial.
  * Nunca cria um lead por abertura de email ou visita à página.
- * Só a confirmação explícita da oferta faz avançar o contacto para Leads.
+ * A aceitação explícita gera uma ADESÃO PENDENTE, nunca um novo Lead ou cliente ativo.
  */
 const db=require('./db');
 const {deliver}=require('./email');
@@ -34,7 +34,7 @@ function status(token){
 
 async function notify(p){
  const adminUrl=(process.env.PORTAL_URL||'https://cliente.duit.pt').replace(/\/+$/,'')+'/admin.html';
- const subject='Interesse confirmado — DUIT Design · '+String(p.company||p.name||'').replace(/[\r\n]/g,' ');
+ const subject='Adesão aceite — formalização pendente · DUIT Design · '+String(p.company||p.name||'').replace(/[\r\n]/g,' ');
  const body=[
   'O contacto confirmou interesse diretamente na página final DUIT Design, após o email de seguimento CTA.',
   '',
@@ -45,7 +45,8 @@ async function notify(p){
   'Email: '+(p.email||'—'),
   'Telefone: '+(p.phone||'—'),
   '',
-  'Passou para Leads. Contactar para formalizar; não foi criada subscrição nem efetuado pagamento.',
+  'Estado comercial: ADESÃO ACEITE — POR FORMALIZAR. Não é um Lead nem cliente ativo.',
+  'Contactar para formalizar; não foi criada subscrição nem efetuado pagamento.',
   'Abrir backoffice: '+adminUrl
  ].join('\n');
  try{await deliver(db,{to:'info@duit.pt',subject,body,kind:'duit_design_cta_interest_confirmed',force:true});}
@@ -71,30 +72,23 @@ function confirm(token,body){
     "WHERE id=? AND status='sent' AND converted_at IS NULL"
    ).run(OFFER_TERMS,p.send_id);
    if(!upd.changes)return {http:409,error:'Esta oferta já foi confirmada.'};
-   const msg='Confirmação direta da oferta DUIT Design através do seguimento CTA. '+OFFER_TERMS;
-   db.prepare(
-    "INSERT INTO landing_page_leads(landing_page_id,name,company,email,phone,utm_source,utm_medium,"+
-    "utm_campaign,user_id,source_type,source_prospect_user_id,message,plan,tracking_token,"+
-    "continued_at,design_offer_accepted_at,design_offer_version,design_offer_terms) "+
-    "VALUES (?,?,?,?,?,'email','cta_followup','duit_design_cta_final',?,"+
-    "'cta_offer_followup',?,?,?,?,datetime('now'),datetime('now'),?,?)"
-   ).run(p.landing_page_id,p.name||p.company||'Contacto',p.company||'',
-    p.email,p.phone||'',p.user_id,p.user_id,msg,'DUIT Design',token,OFFER_VERSION,OFFER_TERMS);
+   // Não inserir em landing_page_leads: aceitação final já é uma venda aceite,
+   // com formalização pendente. Preservamos a prova da aceitação em sends.
+   // Um clique ou a simples abertura da página não altera qualquer estado.
    const note='['+db.prepare("SELECT strftime('%d/%m/%Y %H:%M','now','localtime') d").get().d+
     '] DUIT Design · Oferta final confirmada pelo contacto após o CTA. '+
     '84 € + IVA no primeiro mês, 120 €/mês + IVA seguintes; compromisso mínimo dois meses. '+
-    'Contactar para formalizar. Sem pagamento ou adesão automática.';
+    'Estado: ADESÃO ACEITE — formalização pendente. Não é Lead nem cliente ativo; sem pagamento ou ativação automática.';
    db.prepare(
-    "UPDATE prospect_crm SET lead_status='interessado',priority='atacar',"+
+    "UPDATE prospect_crm SET lead_status='oferta_aceite',priority='atacar',"+
     "notes=CASE WHEN notes IS NULL OR notes='' THEN ? ELSE notes||char(10)||? END,"+
     "updated_at=datetime('now') WHERE user_id=?"
    ).run(note,note,p.user_id);
    db.prepare(
     "INSERT INTO prospect_cta_followups(user_id,stage,notes,next_contact_at) "+
-    "VALUES (?,'em_conversa','Oferta DUIT Design confirmada',date('now')) "+
-    "ON CONFLICT(user_id) DO UPDATE SET stage='em_conversa',next_contact_at=date('now'),updated_at=datetime('now')"
+    "VALUES (?,'adesao_pendente','Oferta DUIT Design aceite — formalização pendente',date('now')) "+
+    "ON CONFLICT(user_id) DO UPDATE SET stage='adesao_pendente',notes='Oferta DUIT Design aceite — formalização pendente',next_contact_at=date('now'),updated_at=datetime('now')"
    ).run(p.user_id);
-   db.prepare("INSERT OR IGNORE INTO crm_lead_state(user_id,status) VALUES (?,'novo')").run(p.user_id);
    db.prepare(
     "INSERT INTO landing_page_events(landing_page_id,event,utm_source,utm_medium,utm_campaign) "+
     "VALUES (?,'design_interest_confirmed','email','cta_followup','duit_design_cta_final')"
