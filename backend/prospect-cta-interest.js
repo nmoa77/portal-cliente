@@ -244,12 +244,16 @@ module.exports=function registerCtaInterest(app){
     return res.status(429).json({error:'Limite de envio atingido. Retome noutro dia.'});
    const existing=db.prepare("SELECT status FROM prospect_cta_followup_sends WHERE user_id=? AND campaign_hash=?").get(id,c.hash);
    if(existing&&existing.status!=='failed')return res.status(409).json({error:'Este email já foi enviado ou está em curso para esta empresa.'});
+   const token=crypto.randomBytes(24).toString('hex');
    if(existing){
-    db.prepare("UPDATE prospect_cta_followup_sends SET status='sending',error=NULL,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?").run(id,c.hash);
+    db.prepare("UPDATE prospect_cta_followup_sends SET status='sending',error=NULL,conversion_token=?,updated_at=datetime('now') WHERE user_id=? AND campaign_hash=?")
+     .run(token,id,c.hash);
    }else{
-    db.prepare("INSERT INTO prospect_cta_followup_sends(user_id,campaign_hash,subject,status) VALUES (?,?,?,'sending')").run(id,c.hash,personalized(c.subject,p));
+    db.prepare("INSERT INTO prospect_cta_followup_sends(user_id,campaign_hash,subject,status,conversion_token) VALUES (?,?,?,'sending',?)")
+     .run(id,c.hash,personalized(c.subject,p),token);
    }
-   const final=compose(c,p);
+   const requestUrl=PORTAL_URL+'/duit-interesse.html?token='+encodeURIComponent(token);
+   const final=compose(c,p,requestUrl);
    let delivery;
    try{delivery=await deliver(db,{to:p.email,subject:final.subject,body:final.body,html:final.html,
      user_id:p.id,kind:'prospect_cta_followup',force:false});}
