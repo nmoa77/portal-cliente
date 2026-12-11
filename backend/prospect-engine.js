@@ -22,6 +22,7 @@ async function discover({
  const seenEmail=new Set(),seenCompany=new Set(),seenWebsite=new Set();
  const progress={
   phase:'preparing',currentSource:'',sourceUrl:'',currentQuery:'',
+  topicCategory:researchPlan?.category||'',searchMethod:researchPlan?.searchMethod||'google',
   region:'',sector:'',queriesDone:0,queriesTotal:topics.length,
   sourcesTotal:0,sourcesDone:0,pagesDone:0,pagesTotal:0,found:0,checked:0,rejected:0,
   discoveredUrls:0,alreadyResearched:0,extracted:0,rejectedEmail:0,rejectedDuplicate:0,sourceReports:[],errors:0
