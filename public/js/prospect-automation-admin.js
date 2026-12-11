@@ -40,6 +40,15 @@
    '.duit-auto-errors ul{padding:0 0 0 18px;margin:9px 0 0;display:grid;gap:6px}',
    '.duit-auto-errors li{font-size:11px;color:#6b5350;overflow-wrap:anywhere;line-height:1.5}',
    '.duit-auto-note{font-size:11px!important;color:#77858a!important;margin-top:9px!important}',
+   '.duit-custom-search{margin:18px 0 0;padding-top:16px;border-top:1px solid #ecf1f1}',
+   '.duit-custom-search label{display:block;color:#223a3b;font-size:13px;font-weight:800;margin-bottom:8px}',
+   '.duit-custom-row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}',
+   '.duit-custom-row input{min-height:43px;box-sizing:border-box;flex:1;min-width:220px;border:1px solid #dfe6e6!important;background:#fafdfd!important;border-radius:10px;padding:10px 12px;font-size:13px;font-family:inherit;color:#223132}',
+   '.duit-custom-link{display:inline-flex;align-items:center;justify-content:center;min-height:43px;box-sizing:border-box;padding:10px 16px;border-radius:10px;background:#eef8f7;text-decoration:none;color:#167d7d;font-size:12px;font-weight:800}',
+   '.duit-custom-link[aria-disabled=true]{opacity:.45;pointer-events:none}',
+   '.duit-custom-help{margin-top:7px!important;font-size:11px!important;color:#697b81!important}',
+   '.duit-custom-row button:disabled{opacity:.55}',
+   '@media(max-width:600px){.duit-custom-row input{width:100%;flex-basis:100%}}',
    '@media(max-width:700px){.duit-auto{padding:16px}.duit-auto-top{align-items:flex-start}.duit-auto-actions{width:100%;justify-content:space-between}}',
    '@media(prefers-reduced-motion:reduce){.duit-auto-spin{animation:none}.duit-auto-fill{transition:none}}'
   ].join('');
@@ -68,6 +77,8 @@
   lastWasRunning=running;
   root.querySelector('[data-enabled]').checked=!!data.enabled;
   const btn=root.querySelector('[data-start]');btn.disabled=running;btn.textContent=running?'Pesquisa em curso…':'Pesquisar agora';
+  const customButton=root.querySelector('[data-custom-start]');
+  if(customButton){customButton.disabled=running;customButton.textContent=running?'Pesquisa em curso…':'Pesquisar no portal';}
   const state=root.querySelector('[data-state]'),metrics=root.querySelector('[data-result]'),loader=root.querySelector('[data-loader]');
   const dot=root.querySelector('[data-dot]');
   dot.classList.toggle('busy',running);
@@ -87,7 +98,12 @@
   ].filter(pair=>Number(reasons[pair[0]]||0)>0).map(pair=>pair[1]+': '+reasons[pair[0]]);
   root.querySelector('[data-reasons]').textContent=explanation.length?'Contactos ignorados — '+explanation.join(' · '):'';
   const rotation=root.querySelector('[data-rotation]');
-  if(p.queriesTotal>0){
+  if(row.custom_value){
+   const parts=['Pesquisa escolhida: '+row.custom_value];
+   if(p.queriesTotal)parts.push('Consultas Google: '+(p.queriesDone||0)+'/'+p.queriesTotal);
+   if(p.discoveredUrls!=null)parts.push('Páginas descobertas: '+p.discoveredUrls);
+   rotation.textContent=parts.join(' · ');
+  }else if(p.queriesTotal>0){
    const parts=[];
    if(p.currentQuery)parts.push('Última pesquisa: '+p.currentQuery);
    parts.push('Pesquisas por região/setor: '+(p.queriesDone||0)+'/'+p.queriesTotal);
@@ -147,6 +163,14 @@
    '<div data-result class="duit-auto-result"></div><div class="duit-auto-rotation" data-rotation></div><div class="duit-auto-reasons" data-reasons></div></div>',
    '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
    '<button class="duit-auto-button" type="button" data-start>Pesquisar agora</button></div></div>',
+   '<form class="duit-custom-search" data-custom-form autocomplete="off">',
+   '<label for="duit-custom-input">Pesquisar o que quiser</label>',
+   '<div class="duit-custom-row"><input id="duit-custom-input" data-custom-input type="text" maxlength="240" required',
+   ' placeholder="Ex.: imobiliárias em Vila Real, psicólogos em Braga ou https://empresa.pt">',
+   '<button type="submit" class="duit-auto-button" data-custom-start>Pesquisar no portal</button>',
+   '<a class="duit-custom-link" data-google-link target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir no Google</a></div>',
+   '<p class="duit-custom-help" data-custom-help>Pesquise por palavras-chave ou cole o URL de uma empresa. Se o Google limitar o servidor, pode abrir a pesquisa no navegador e depois analisar diretamente o site.</p>',
+   '</form>',
    '<div class="duit-auto-loader" data-loader hidden role="status" aria-live="polite">',
    '<div class="duit-auto-loading-header"><div class="duit-auto-loading-label"><span class="duit-auto-spin" aria-hidden="true"></span>',
    '<span data-phase>A preparar pesquisa…</span></div><span class="duit-auto-pct" data-percent>0% das fontes</span></div>',
@@ -164,6 +188,33 @@
    const btn=el.querySelector('[data-start]');btn.disabled=true;btn.textContent='A iniciar…';
    try{await request(endpoint+'/run','POST');lastWasRunning=true;lastFetch=0;await refresh(true);}
    catch(e){el.querySelector('[data-state]').textContent=e.message;btn.disabled=false;btn.textContent='Pesquisar agora';}
+  });
+  const form=el.querySelector('[data-custom-form]');
+  const input=el.querySelector('[data-custom-input]');
+  const google=el.querySelector('[data-google-link]');
+  const customHelp=el.querySelector('[data-custom-help]');
+  const updateLink=()=>{
+   const value=input.value.trim();
+   google.toggleAttribute('href',!!value);
+   google.setAttribute('aria-disabled',value?'false':'true');
+   if(value)google.href='https://www.google.com/search?hl=pt-PT&gl=pt&q='+encodeURIComponent(value);
+  };
+  input.addEventListener('input',updateLink);
+  form.addEventListener('submit',async ev=>{
+   ev.preventDefault();
+   const value=input.value.trim();
+   if(value.length<3){customHelp.textContent='Indique uma pesquisa com pelo menos 3 caracteres.';return;}
+   const b=el.querySelector('[data-custom-start]');
+   b.disabled=true;b.textContent='A iniciar pesquisa…';
+   customHelp.textContent='A iniciar a pesquisa personalizada: '+value;
+   try{
+    await request(endpoint+'/run','POST',{input:value});
+    lastWasRunning=true;lastFetch=0;await refresh(true);
+    customHelp.textContent='A pesquisar: '+value+' · Pode acompanhar o progresso acima.';
+   }catch(e){
+    customHelp.textContent='Não foi possível iniciar: '+e.message;
+    b.disabled=false;b.textContent='Pesquisar no portal';
+   }
   });
   el.querySelector('[data-enabled]').addEventListener('change',async ev=>{
    const check=ev.target;check.disabled=true;
