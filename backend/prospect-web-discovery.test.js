@@ -25,6 +25,12 @@ test('search query is sent to free RSS endpoint and leads remain unverified',asy
  assert.equal(rows.length,2);
  assert.ok(!rows[0].email);
 });
+test('Bing HTML alternative extracts only organic external websites',()=>{
+ const html='<ol><li class="b_algo"><h2><a href="https://clinicaalfa.pt/contactos">Clínica Alfa</a></h2></li>'+
+ '<li class="b_algo"><h2><a href="https://www.facebook.com/clinicaalfa">Facebook</a></h2></li></ol>';
+ const {parseBingHTML}=require('./prospect-web-discovery');
+ assert.deepEqual(parseBingHTML(html).map(x=>x.url),['https://clinicaalfa.pt/contactos']);
+});
 test('HTML pages masquerading as RSS do not become leads',()=>{
  assert.throws(()=>parseRSS('<html><title>Captcha</title></html>'),/RSS sem resultados/);
 });
