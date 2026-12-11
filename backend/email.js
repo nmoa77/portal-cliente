@@ -283,12 +283,13 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
 /* ---------- Templates (tratamento formal — você) ---------- */
 const T = {
 
-  designPriceConfirmation: (name, interestToken = '', emailTrackingToken = '') => {
+  designPriceConfirmation: (name, interestToken = '', emailTrackingToken = '', options = {}) => {
+    const followup=options?.variant==='cta_followup';
     const first = String(name || '').trim().split(/\s+/)[0] || '';
     const greeting = 'Olá' + (first ? ' ' + first : '') + ',';
-    const subject = 'DUIT Design — 30% de desconto no primeiro mês';
+    const subject = followup ? String(options.subject||'DUIT Design — quer dar o próximo passo?').trim() : 'DUIT Design — 30% de desconto no primeiro mês';
     const trackPriceEmail = /^[a-f0-9]{48}$/.test(interestToken) && /^[a-f0-9]{48}$/.test(emailTrackingToken);
-    const ctaUrl = trackPriceEmail ? PORTAL_URL + '/api/public/duit-design-email-click/' + encodeURIComponent(emailTrackingToken) : (/^[a-f0-9]{48}$/.test(interestToken) ? PORTAL_URL + '/duit-design-interesse.html?token=' + encodeURIComponent(interestToken) : 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design'));
+    const ctaUrl = (followup&&options.ctaUrl) ? String(options.ctaUrl) : (trackPriceEmail ? PORTAL_URL + '/api/public/duit-design-email-click/' + encodeURIComponent(emailTrackingToken) : (/^[a-f0-9]{48}$/.test(interestToken) ? PORTAL_URL + '/duit-design-interesse.html?token=' + encodeURIComponent(interestToken) : 'mailto:info@duit.pt?subject=' + encodeURIComponent('Quero avançar com DUIT Design')));
     const benefits = [
       ['Um único valor mensal', 'Sem packs de horas, orçamentos individuais ou pagamentos por cada trabalho abrangido pelo acompanhamento.'],
       ['Um designer que conhece a sua marca', 'Contacto direto comigo e continuidade na sua comunicação visual.'],
@@ -297,8 +298,8 @@ const T = {
       ['Tudo organizado num só lugar', 'Pedidos, acompanhamento, aprovações e ficheiros no portal DUIT.']
     ];
     const scope = 'O serviço destina-se às necessidades gráficas correntes da empresa. Os prazos são acordados em cada pedido; projetos de grande dimensão ou fora do âmbito habitual são avaliados antes de avançar.';
-    const intro = 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
-    const close = /^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o interesse e aceitar as condições da oferta ou esclarecer dúvidas.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.';
+    const intro = followup ? String(options.message||'Já teve oportunidade de visitar a nossa página DUIT Design. Quer avançar com o seu designer por um valor mensal? A oferta de adesão continua disponível.').trim() : 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
+    const close = followup ? 'Já conhece a nossa proposta. Pode passar diretamente à página final, rever as condições e confirmar a adesão. Não terá de preencher novamente a Landing Page e não é efetuada qualquer cobrança automática.' : (/^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o interesse e aceitar as condições da oferta ou esclarecer dúvidas.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.');
     const body = [
       greeting, '', intro, '',
       'Oferta de adesão: 30% de desconto no primeiro mês.',
@@ -327,13 +328,13 @@ const T = {
       title: 'Tem um negócio para gerir. Do design trato eu.',
       greeting,
       paragraphs: [
-        intro,
+        followup ? escapeHtml(intro).replace(/\r?\n/g,'<br>') : intro,
         priceCard,
         '<strong style="font-family:Montserrat,Arial,Helvetica,sans-serif;font-size:20px;color:#111;">O que ganha com a DUIT Design?</strong><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' + benefitRows + '</table>',
         '<span style="font-size:12px;color:#6b6761;line-height:1.5;">' + escapeHtml(scope) + '</span>',
         close
       ],
-      ctaLabel: 'Quero ter o meu designer →',
+      ctaLabel: followup ? 'QUERO AVANÇAR COM A OFERTA →' : 'Quero ter o meu designer →',
       ctaUrl
     });
     // Brand only this auto-response, preserving other emails.
