@@ -7,7 +7,7 @@
  const stages=[
   ['por_analisar','Por analisar'],['prioritario','Prioritário'],['contactar','Contactar'],
   ['aguardar','A aguardar'],['em_conversa','Em conversa'],['proposta','Proposta'],
-  ['fechado','Concluído'],['sem_interesse','Sem interesse']
+  ['adesao_pendente','Adesão por formalizar'],['fechado','Concluído'],['sem_interesse','Sem interesse']
  ];
  const labels=Object.fromEntries(stages);
  const fmt=x=>{if(!x)return '—';const d=new Date(String(x).replace(' ','T')+(String(x).includes('T')?'':'Z'));return Number.isNaN(d.getTime())?'—':d.toLocaleDateString('pt-PT',{day:'2-digit',month:'short',year:'numeric'})};
@@ -72,6 +72,7 @@
   if(q)rows=rows.filter(x=>[x.name,x.company,x.email,x.sector,x.location].some(t=>String(t||'').toLocaleLowerCase('pt-PT').includes(q)));
   if(stageFilter==='eligible')rows=rows.filter(x=>x.eligible);
   else if(stageFilter==='converted')rows=rows.filter(x=>x.converted_to_lead);
+  else if(stageFilter==='accepted')rows=rows.filter(x=>x.offer_accepted);
   else if(stageFilter==='blocked')rows=rows.filter(x=>!x.eligible);
   else if(stageFilter!=='all')rows=rows.filter(x=>x.stage===stageFilter);
   return rows;
@@ -87,13 +88,15 @@
    '<td><strong>'+safe(p.company||p.name||'—')+'</strong><div class="ci-muted">'+safe(p.email)+'</div><div class="ci-muted">'+safe(p.sector||'')+' · '+safe(p.location||'')+'</div></td>'+
    '<td><span class="ci-pill">'+Number(p.cta_click_count||0)+' cliques</span><div class="ci-muted">'+fmt(p.cta_last_clicked_at)+'</div></td>'+
    '<td>'+Number(p.proposal_view_count||0)+' vistas<div class="ci-muted">'+Number(p.email_open_count||0)+' aberturas</div></td>'+
-   '<td><span class="ci-pill '+(p.converted_to_lead?'':p.eligible?'pending':'blocked')+'">'+
-   (p.converted_to_lead?'Lead recebido':safe(labels[p.stage]||p.stage))+'</span><div class="ci-muted">'+
-   (p.converted_to_lead?'Pedido: '+safe(p.requested_service||'Contacto'):
+   '<td><span class="ci-pill '+(p.offer_accepted?'':p.converted_to_lead?'':p.eligible?'pending':'blocked')+'">'+
+   (p.offer_accepted?'Adesão aceite':p.converted_to_lead?'Lead recebido':safe(labels[p.stage]||p.stage))+'</span><div class="ci-muted">'+
+   (p.offer_accepted?'Formalização pendente · oferta de 84 € + IVA no primeiro mês':
+    p.converted_to_lead?'Pedido: '+safe(p.requested_service||'Contacto'):
     p.eligible?'Apto para revisão':safe(p.blocked_reason))+'</div></td>'+
    '<td><div class="ci-muted">'+(p.last_followup_at?'Enviado '+fmt(p.last_followup_at):'Sem seguimento')+'</div><div class="ci-muted">'+(p.next_contact_at?'Próxima: '+safe(p.next_contact_at):'')+'</div></td>'+
    '<td><button class="ci-btn secondary" type="button" data-edit="'+p.id+'">Gerir</button>'+
-   (p.converted_to_lead?' <button class="ci-btn ghost" type="button" data-go-leads>Ver Lead</button>':
+   (p.offer_accepted?' <button class="ci-btn ghost" type="button" data-go-clients>Gerir adesão</button>':
+    p.converted_to_lead?' <button class="ci-btn ghost" type="button" data-go-leads>Ver Lead</button>':
     p.eligible?' <button class="ci-btn ghost" type="button" data-register-reply="'+p.id+'">Registar resposta</button>':'')+'</td>'+
    '</tr>').join(''):'<tr><td colspan="7" style="text-align:center;padding:30px;color:#8b989a">Não há contactos com estes filtros.</td></tr>';
  }
@@ -116,11 +119,12 @@
    '<div class="ci-stat"><small>Empresas com CTA clicado</small><strong>'+total+'</strong></div>'+
    '<div class="ci-stat"><small>Elegíveis para avaliação</small><strong>'+data.eligible+'</strong></div>'+
    '<div class="ci-stat"><small>Seguimentos enviados</small><strong>'+followups+'</strong></div>'+
-   '<div class="ci-stat"><small>Pedidos recebidos / Leads</small><strong style="color:#128b87">'+(data.converted||0)+'</strong></div></div>'+
+   '<div class="ci-stat"><small>Adesões aceites · por formalizar</small><strong style="color:#128b87">'+(data.offers_accepted||0)+'</strong></div></div>'+
+   '<div class="ci-muted" style="margin:-6px 0 18px">Respostas comerciais ainda por fechar: '+(data.converted||0)+'. A confirmação da oferta final não cria um Lead nem ativa automaticamente um cliente.</div>'+
    '<section class="ci-panel"><h3>Gestão de contactos</h3>'+
    '<p>Selecione os contactos a acompanhar. Os que cancelaram comunicações, responderam ou foram marcados como não contactar ficam bloqueados para campanhas.</p>'+
    '<div class="ci-controls"><input class="ci-input" data-search placeholder="Pesquisar empresa, email ou setor…" value="'+safe(filter)+'">'+
-   '<select class="ci-select" data-stage-filter><option value="all">Todos os estados</option><option value="eligible">Elegíveis</option><option value="converted">Pedidos / Leads</option><option value="blocked">Excluídos</option>'+
+   '<select class="ci-select" data-stage-filter><option value="all">Todos os estados</option><option value="eligible">Elegíveis</option><option value="accepted">Adesões por formalizar</option><option value="converted">Pedidos / Leads</option><option value="blocked">Excluídos</option>'+
    stages.map(x=>'<option value="'+x[0]+'">'+x[1]+'</option>').join('')+'</select>'+
    '<button class="ci-btn secondary" type="button" data-select-eligible>Selecionar elegíveis</button>'+
    '<button class="ci-btn ghost" type="button" data-clear>Limpar seleção</button></div>'+
@@ -170,6 +174,7 @@
    else if(b.matches('[data-edit]'))edit(Number(b.dataset.edit));
    else if(b.matches('[data-register-reply]'))registerReply(Number(b.dataset.registerReply));
    else if(b.matches('[data-go-leads]')&&typeof window.go==='function')window.go('leads');
+   else if(b.matches('[data-go-clients]')&&typeof window.go==='function')window.go('clients');
    else if(b.matches('[data-save-draft]'))await saveDraft();
    else if(b.matches('[data-preview-btn]'))await validate();
    else if(b.matches('[data-send-btn]'))await send();
