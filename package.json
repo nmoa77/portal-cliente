@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node backend/run.js",
     "dev": "node backend/run.js",
-    "test": "node --test backend/prospect-identify.test.js backend/prospect-detail.test.js backend/prospect-directory.test.js backend/prospect-http.test.js"
+    "test": "node --test backend/prospect-identify.test.js backend/prospect-detail.test.js backend/prospect-directory.test.js backend/prospect-http.test.js backend/prospect-research-queue.test.js backend/prospect-web-discovery.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
