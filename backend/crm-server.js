@@ -1074,5 +1074,8 @@ require('./social-prospect-actions')(capturedApp, requireAdmin);
 require('./leads-actions')(capturedApp);
 require('./site-actions')(capturedApp);
 
+// Prospeção autónoma — rotas admin, histórico e agenda (sem envio de emails).
+require('./prospect-automation')(capturedApp);
+
 // Arranca finalmente o servidor original, agora já com as rotas CRM registadas.
 originalListen.apply(capturedApp, capturedListenArgs);
