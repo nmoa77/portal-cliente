@@ -29,7 +29,10 @@ function installSchema(){
   "sent_at TEXT,updated_at TEXT NOT NULL DEFAULT(datetime('now')),"+
   "UNIQUE(user_id,campaign_hash),"+
   "FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);"+
-  "CREATE INDEX IF NOT EXISTS idx_cta_followup_sends_date ON prospect_cta_followup_sends(sent_at);"
+  "CREATE INDEX IF NOT EXISTS idx_cta_followup_sends_date ON prospect_cta_followup_sends(sent_at);"+
+  "CREATE TABLE IF NOT EXISTS prospect_cta_campaign_draft("+
+  "id INTEGER PRIMARY KEY CHECK(id=1),subject TEXT NOT NULL,body TEXT NOT NULL,"+
+  "updated_at TEXT NOT NULL DEFAULT(datetime('now')));"
  );
 }
 const rowSQL=[
@@ -96,8 +99,21 @@ function compose(c,r){
 module.exports=function registerCtaInterest(app){
  installSchema();
  app.get('/api/crm/cta-interest',requireAdmin,(_req,res)=>{
-  try{res.json({...list(),send_limit:limits(),defaults:{subject:DEFAULT_SUBJECT,body:DEFAULT_BODY}});}
+  try{
+   const draft=db.prepare('SELECT subject,body,updated_at FROM prospect_cta_campaign_draft WHERE id=1').get()||
+    {subject:DEFAULT_SUBJECT,body:DEFAULT_BODY,updated_at:null};
+   res.json({...list(),send_limit:limits(),draft});
+  }
   catch(e){console.error('[cta-interest] list:',e.message);res.status(500).json({error:'Não foi possível carregar o grupo de CTA.'});}
+ });
+ app.put('/api/crm/cta-interest/draft',requireAdmin,(req,res)=>{
+  try{
+   const c=campaign(req.body);
+   db.prepare("INSERT INTO prospect_cta_campaign_draft(id,subject,body) VALUES (1,?,?)"+
+    " ON CONFLICT(id) DO UPDATE SET subject=excluded.subject,body=excluded.body,updated_at=datetime('now')")
+    .run(c.subject,c.body);
+   res.json({ok:true});
+  }catch(e){res.status(e.http||500).json({error:e.message});}
  });
  app.patch('/api/crm/cta-interest/:id',requireAdmin,(req,res)=>{
   try{
