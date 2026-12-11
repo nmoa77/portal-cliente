@@ -1,7 +1,9 @@
 'use strict';
 const dns=require('node:dns').promises;
-const blocked=/^(?:gmail\.com|hotmail\..+|outlook\..+|yahoo\..+|icloud\.com|sapo\.pt|live\..+|example\..+|cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt|gov\.pt)$/i;
+const blocked=/^(?:example\..+|cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt|gov\.pt)$/i;
 const blockedLocal=/^(?:no[._-]?reply|example|placeholder|teste?|yourname)$/i;
+// Endereços Gmail/Outlook publicados como contacto de uma empresa podem ser
+// válidos: o vínculo empresarial é comprovado pelos extratores da ficha.
 const domainCache=new Map();
 async function mailDomainExists(domain){
  const cached=domainCache.get(domain);
