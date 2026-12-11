@@ -45,5 +45,7 @@ test('Interesse CTA renders HTML email preview and campaign controls even with z
  assert.equal(el('[data-mail-preview]').srcdoc,dataset.example_html);
  assert.match(main.innerHTML,/Limite global de 100 emails/);
  assert.doesNotMatch(main.innerHTML,/<\/button>\+|<\/div>\+/);
+ assert.ok(main.innerHTML.indexOf('data-preview-btn')<main.innerHTML.indexOf('data-mail-preview'),
+  'Os botões da campanha devem aparecer antes do iframe comprido.');
  assert.match(main.innerHTML,/<\/section><\/div>$/);
 });
