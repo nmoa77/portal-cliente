@@ -1,22 +1,33 @@
 'use strict';
-// Cada entrada é uma página pública de um diretório ou ficha empresarial.
-// URLs inválidos são registados como erros na pesquisa, nunca geram contactos inventados.
-const defaults=[
+// A pesquisa por palavras-chave é exclusiva Google. Estes diretórios são
+// páginas públicas de empresas usadas para confirmar os contactos.
+const hubs=[
+ {name:'Empresas de Lisboa',url:'https://www.ligaempresas.pt/locais/lisboa',sector:'Comércio e serviços',location:'Lisboa',directory:'ligaempresas',maxDetails:35},
+ {name:'Empresas do Porto',url:'https://www.ligaempresas.pt/locais/porto',sector:'Comércio e serviços',location:'Porto',directory:'ligaempresas',maxDetails:35},
+ {name:'Empresas de Braga',url:'https://www.ligaempresas.pt/locais/braga',sector:'Comércio e serviços',location:'Braga',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de Aveiro',url:'https://www.ligaempresas.pt/locais/aveiro',sector:'Comércio e serviços',location:'Aveiro',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de Faro',url:'https://www.ligaempresas.pt/locais/faro',sector:'Comércio e serviços',location:'Faro',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de Setúbal',url:'https://www.ligaempresas.pt/locais/setubal',sector:'Comércio e serviços',location:'Setúbal',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de Sintra',url:'https://www.ligaempresas.pt/locais/lisboa/sintra',sector:'Comércio e serviços',location:'Sintra, Lisboa',directory:'ligaempresas',maxDetails:28},
+ {name:'Empresas de remodelações',url:'https://www.ligaempresas.pt/categorias/remodelacoes',sector:'Construção e remodelações',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de canalização',url:'https://www.ligaempresas.pt/categorias/canalizacao',sector:'Construção e manutenção',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de mudanças',url:'https://www.ligaempresas.pt/categorias/mudancas',sector:'Transportes e mudanças',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de limpeza',url:'https://www.ligaempresas.pt/categorias/limpezas-domesticas',sector:'Limpeza e serviços',directory:'ligaempresas',maxDetails:30},
+ {name:'Empresas de comércio online',url:'https://www.ligaempresas.pt/categorias/comercio-eletronico',sector:'Comércio',directory:'ligaempresas',maxDetails:30},
+ {name:'Diretório de empresas',url:'https://www.ligaempresas.pt/empresas',sector:'Serviços',directory:'ligaempresas',maxDetails:35},
+ {name:'Diretório Grande Lisboa',url:'https://marketingportugal.pt/diretorio',sector:'Serviços locais',follow:true,maxDetails:15}
+];
+const others=[
  {name:'Associados M2UP',url:'https://m2up.pt/associados',sector:'Serviços profissionais e empresas locais',maxDetails:12},
  {name:'Associados ANEFA',url:'https://anefa.pt/associados/',sector:'Florestas, agricultura e ambiente',maxDetails:20},
- {name:'Empresas da Benedita',url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita, Leiria',follow:false,maxDetails:0},
+ {name:'Empresas da Benedita',url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita, Leiria',follow:false},
  {name:'Diretório APCOR',url:'https://apcor.pt/pt/diretorio',sector:'Indústria da cortiça',maxDetails:16},
- {name:'Produtores de Tabuaço',url:'https://www.cm-tabuaco.pt/turismo/experimentar/enoturismo/produtores-vitivinicolas',sector:'Vitivinicultura',location:'Tabuaço, Viseu',maxDetails:22},
- {name:'Enoturismo Tabuaço',url:'https://www.cm-tabuaco.pt/turismo/experimentar/enoturismo',sector:'Turismo e vinhos',location:'Tabuaço, Viseu',maxDetails:28},
- {name:'Alojamento Alcobaça',url:'https://cm-alcobaca.pt/50108/alojamento',sector:'Turismo e alojamento',location:'Alcobaça, Leiria',maxDetails:24},
- {name:'Produtores ViniPortugal',url:'https://www.viniportugal.pt/pt/produtores/conheca-os-produtores-nacionais/',sector:'Vitivinicultura',maxDetails:15},
- {name:'RUMO Garrafeira e Turismo',url:'https://www.cm-tabuaco.pt/rumo-distribuicao-garrafeira-turismo-28',sector:'Comércio e turismo',location:'Tabuaço, Viseu',follow:false},
- {name:'Quinta do Monte Travesso',url:'https://www.cm-tabuaco.pt/quinta-do-monte-travesso-75',sector:'Vitivinicultura',location:'Tabuaço, Viseu',follow:false},
- {name:'Quinta do Pôpa',url:'https://www.cm-tabuaco.pt/quinta-do-popa',sector:'Vitivinicultura',location:'Tabuaço, Viseu',follow:false},
- {name:'Hotel Douro Inn',url:'https://www.cm-tabuaco.pt/hotel-douro-inn-20',sector:'Alojamento',location:'Tabuaço, Viseu',follow:false},
- {name:'Casa Cimeira',url:'https://www.cm-tabuaco.pt/casa-cimeira-6',sector:'Alojamento',location:'Tabuaço, Viseu',follow:false},
- {name:'Restaurante Tábua D’Aço',url:'https://www.cm-tabuaco.pt/tabua-d-aco',sector:'Restauração',location:'Tabuaço, Viseu',follow:false}
+ {name:'Alojamento Alcobaça',url:'https://cm-alcobaca.pt/50108/alojamento',sector:'Turismo e alojamento',location:'Alcobaça, Leiria',maxDetails:16},
+ {name:'Produtores ViniPortugal',url:'https://www.viniportugal.pt/pt/produtores/conheca-os-produtores-nacionais/',sector:'Vitivinicultura',maxDetails:15}
 ];
+// Fontes com erros conhecidos de certificado TLS ficam fora da fila automática,
+// sem desativar a verificação de certificados HTTPS.
+const defaults=[...hubs,...others];
 function valid(s){
  if(!s||typeof s.url!=='string')return false;
  try{
@@ -33,8 +44,8 @@ function getSources(){
  return [...defaults,...parsed].filter(valid).map(s=>({
   name:String(s.name||s.sector||'Diretório público').slice(0,100),
   url:s.url,sector:String(s.sector||'Serviços').slice(0,100),
-  location:String(s.location||'').slice(0,120),
-  follow:s.follow!==false,maxDetails:Math.min(28,Math.max(0,Number(s.maxDetails)||16))
+  location:String(s.location||'').slice(0,120),directory:s.directory==='ligaempresas'?'ligaempresas':null,
+  follow:s.follow!==false,maxDetails:Math.min(50,Math.max(0,Number(s.maxDetails)||16))
  }));
 }
 module.exports={getSources};
