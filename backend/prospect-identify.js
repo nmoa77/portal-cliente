@@ -45,8 +45,10 @@ function getCompany(block,email){
  if(at<0)return '';
  const before=block.slice(0,at);
  const candidates=[];
- for(const m of before.matchAll(/<(?:h[2-5]|strong|b)\b[^>]*>([\s\S]{1,250}?)<\/(?:h[2-5]|strong|b)>/gi))candidates.push(toText(m[1]));
+ for(const m of before.matchAll(/<(?:h[1-5]|strong|b)\b[^>]*>([\s\S]{1,250}?)<\/(?:h[1-5]|strong|b)>/gi))candidates.push(toText(m[1]));
  for(const m of before.matchAll(/<a\b[^>]*>([^<]{3,160})<\/a>/gi))candidates.push(toText(m[1]));
+ const firstCell=before.match(/<td\b[^>]*>([\s\S]{1,300}?)<\/td>/i);
+ if(firstCell)candidates.push(toText(firstCell[1]));
  const bad=/^(?:email|e-mail|contacto|contactos|telefone|website|site|p[áa]gina|morada|ver mais|saiba mais|ler mais|diret[óo]rio|associados|produtores|localiza[çc][ãa]o|facebook|instagram|informa[çc][ãa]o|visitar)$/i;
  for(let i=candidates.length-1;i>=0;i--){
   const name=candidates[i].replace(/\s+/g,' ').trim();
@@ -73,7 +75,7 @@ function identify(html,source){
  const page=String(html||'');
  const blocks=[...page.matchAll(/<(article|tr|li)\b[^>]*>[\s\S]{0,6000}?<\/\1>/gi)].map(m=>m[0]);
  // Fichas construídas com divs: título h2-h4 seguido dos dados até ao próximo título.
- const headings=[...page.matchAll(/<h[2-4]\b[^>]*>[\s\S]{1,250}?<\/h[2-4]>/gi)];
+ const headings=[...page.matchAll(/<h[1-4]\b[^>]*>[\s\S]{1,250}?<\/h[1-4]>/gi)];
  for(let i=0;i<headings.length;i++){
   const start=headings[i].index,end=headings[i+1]?.index||page.length;
   if(end-start<=5000)blocks.push(page.slice(start,end));
