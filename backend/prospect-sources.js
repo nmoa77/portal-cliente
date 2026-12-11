@@ -4,6 +4,9 @@ const defaults = [
   {url:'https://anefa.pt/associados/',sector:'Florestas e ambiente'},
   {url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita'},
   {url:'https://apcor.pt/pt/diretorio',sector:'Indústria da cortiça'},
+  {url:'https://www.cm-tabuaco.pt/turismo/experimentar/enoturismo/produtores-vitivinicolas',sector:'Vitivinicultura',location:'Tabuaço, Viseu'},
+  {url:'https://www.cm-tabuaco.pt/turismo/experimentar/empresas-de-animacao-turistica',sector:'Turismo',location:'Tabuaço, Viseu'},
+  {url:'https://www.cm-mafra.pt/pages/839',sector:'Automóvel e turismo',location:'Mafra, Lisboa'},
   {url:'https://www.viniportugal.pt/pt/produtores/conheca-os-produtores-nacionais/',sector:'Vitivinicultura'}
 ];
 function getSources() {
