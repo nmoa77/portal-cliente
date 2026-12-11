@@ -100,15 +100,27 @@ function register(app){
   if(active)return {error:'Já existe uma pesquisa em curso',code:409};
   let id;
   try{
-   const row=db.prepare("INSERT INTO prospect_auto_runs(mode,schedule_key,status,custom_type,custom_value) VALUES (?,?,'running',?,?)")
-    .run(mode,scheduleKey||null,custom?.type||null,custom?.value||null);
+   // A gravação base usa apenas as três colunas originais; versões antigas
+   // da BD não podem bloquear uma pesquisa por causa de campos opcionais.
+   const row=db.prepare("INSERT INTO prospect_auto_runs(mode,schedule_key,status) VALUES (?,?,'running')")
+    .run(mode,scheduleKey||null);
    id=Number(row.lastInsertRowid);
+   if(custom){
+    try{
+     db.prepare("UPDATE prospect_auto_runs SET custom_type=?,custom_value=? WHERE id=?")
+      .run(custom.type,custom.value,id);
+    }catch(metaErr){
+     console.warn('[prospect-auto] metadados opcionais indisponíveis:',metaErr.code||metaErr.message);
+    }
+   }
   }catch(e){
    if(/UNIQUE/i.test(String(e.message)))return {error:'A pesquisa de hoje já está registada',code:409};
+   console.error('[prospect-auto] falha SQLite ao criar execução:',e.code||'sem código',e.message);
    throw e;
   }
   inFlight=true;
-  Promise.resolve().then(()=>runJob(id,custom));
+  Promise.resolve().then(()=>runJob(id,custom))
+   .catch(err=>console.error('[prospect-auto] execução não tratada:',err.code||'',err.message));
   return {id,status:'running',mode};
  }
  app.get('/api/crm/prospect-automation',requireAdmin,(_req,res)=>{
@@ -124,7 +136,12 @@ function register(app){
   catch(e){
    const msg=String(e.message||'');
    const invalid=/Introduza|Pesquisa com|Indique um endereço|domínio indicado/.test(msg);
-   res.status(invalid?400:500).json({error:invalid?msg:'Não foi possível iniciar a prospeção'});
+   const code=String(e.code||'INTERNAL_ERROR').replace(/[^A-Z0-9_]/g,'').slice(0,40);
+   if(!invalid)console.error('[prospect-auto] POST /run falhou:',code,msg);
+   res.status(invalid?400:500).json({
+    error:invalid?msg:'Não foi possível iniciar a prospeção ('+code+').',
+    code:invalid?'INVALID_INPUT':code
+   });
   }
  });
  app.post('/api/crm/prospect-automation/settings',requireAdmin,(req,res)=>{
