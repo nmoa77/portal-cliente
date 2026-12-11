@@ -128,14 +128,14 @@
    '<div class="ci-tablewrap"><table class="ci-table"><thead><tr><th><input class="ci-check" type="checkbox" data-select-all></th>'+
    '<th>Empresa</th><th>Atividade CTA</th><th>Outros sinais</th><th>Estado comercial</th><th>Seguimento</th><th></th></tr></thead>'+
    '<tbody data-list></tbody></table></div></section>'+
-   '<section class="ci-panel"><h3>Email específico para este grupo</h3>'+
-   '<p>Reveja o conteúdo e os destinatários antes de enviar. Não mencione os cliques de forma pessoal. Limite de segurança: '+
+   '<section class="ci-panel"><h3>Seguimento para a oferta final DUIT Design</h3>'+
+   '<p>Já conheceram a LP inicial. O email seguinte leva-os à confirmação final da oferta DUIT Design. Reveja destinatários e conteúdo antes de enviar. Limite de segurança: '+
    Number(limits.daily_remaining||0)+' envios disponíveis hoje (máximo '+Number(limits.daily_cap||25)+' seguimentos CTA/dia).</p>'+
    '<div class="ci-compose"><div><label class="ci-label" for="ci-subject">Assunto do email</label>'+
    '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
-   '<p class="ci-note">Os destinatários já visitaram a Landing Page. Este email pede uma resposta direta, sem os enviar para outra página. Os envios ficam registados por empresa e incluem cancelamento de comunicações.</p></div>'+
+   '<p class="ci-note">O botão leva diretamente à página FINAL DUIT Design (84 € + IVA no primeiro mês, compromisso mínimo de 2 meses). Não volta à LP inicial. Abrir a página não cria um Lead; só a confirmação explícita da oferta. Os envios são individuais, registados e incluem cancelamento de comunicações.</p></div>'+
    '<div><div class="ci-label">Pré-visualização da campanha</div><div class="ci-preview" data-preview>'+
    'Selecione os destinatários e clique em «Validar e pré-visualizar». Nenhuma mensagem é enviada nesta fase.</div>'+
    '<div class="ci-actions"><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
@@ -278,7 +278,7 @@
    el.querySelector('[data-preview]').innerHTML=
     '<strong>Selecionados: '+result.count+' · Elegíveis: '+result.ready_count+' · Excluídos: '+result.blocked.length+'</strong>'+
     '<div style="margin:6px 0 12px">Disponíveis para esta ronda: <strong>'+remain+'</strong></div>'+
-    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre><div style="padding:12px;background:#fff2b7;border-radius:8px;font-weight:800;text-align:center;margin:12px 0">Responder à DUIT</div><div class="ci-muted">O botão abre um email para a DUIT; também é possível responder diretamente ao email recebido.</div>':'Nenhum contacto elegível neste grupo.')+
+    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre><div style="padding:12px;background:#fff2b7;border-radius:8px;font-weight:800;text-align:center;margin:12px 0">VER A OFERTA E CONFIRMAR INTERESSE →</div><div class="ci-muted">A ligação individual abre a página final DUIT Design, com preço e condições. Só a aceitação converte em Lead.</div>':'Nenhum contacto elegível neste grupo.')+
     (result.blocked.length?'<details><summary>Ver contactos bloqueados ('+result.blocked.length+')</summary>'+
      result.blocked.slice(0,30).map(x=>'<div>'+safe(x.company||x.id)+' — '+safe(x.reason)+'</div>').join('')+'</details>':'');
    el.querySelector('[data-send-btn]').disabled=remain<1;
