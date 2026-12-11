@@ -109,9 +109,15 @@ function limits(){
  const monthly=Number(db.prepare("SELECT COUNT(*) n FROM prospect_cta_followup_sends WHERE status='sent' AND strftime('%Y-%m',sent_at)=strftime('%Y-%m','now')").get().n||0);
  const dailyExisting=Number(db.prepare("SELECT COUNT(*) n FROM prospect_crm WHERE email_sent_at IS NOT NULL AND date(email_sent_at)=date('now')").get().n||0);
  const monthlyExisting=Number(db.prepare("SELECT COUNT(*) n FROM prospect_crm WHERE email_sent_at IS NOT NULL AND strftime('%Y-%m',email_sent_at)=strftime('%Y-%m','now')").get().n||0);
+ const daily_remaining=Math.max(0,Math.min(BATCH_DAILY_CAP-followups,100-dailyExisting-followups));
+ const monthly_remaining=Math.max(0,3000-monthlyExisting-monthly);
+ const reason=monthly_remaining<=0?'Limite mensal de envios atingido.':
+  followups>=BATCH_DAILY_CAP?'Limite diário de 25 seguimentos CTA atingido.':
+  dailyExisting+followups>=100?'Limite global de 100 emails por dia atingido (inclui prospeção automática).':
+  '';
  return {sent_today:followups,daily_cap:BATCH_DAILY_CAP,
-  daily_remaining:Math.max(0,Math.min(BATCH_DAILY_CAP-followups,100-dailyExisting-followups)),
-  monthly_remaining:Math.max(0,3000-monthlyExisting-monthly)};
+  daily_remaining,monthly_remaining,
+  sent_prospect_today:dailyExisting,remaining_reason:reason};
 }
 const DEFAULT_SUBJECT='DUIT Design — visitou a nossa página. Quer avançar?';
 const DEFAULT_BODY='Já teve oportunidade de visitar a nossa página DUIT Design. Quer dar o próximo passo e ter um designer a acompanhar a comunicação gráfica da {empresa}?\n\nA oferta de adesão continua disponível: 30% de desconto no primeiro mês e um valor mensal fixo para as necessidades gráficas correntes.\n\nVeja abaixo os valores e as condições. Se fizer sentido, avance diretamente para a página final e confirme a oferta. Se tiver dúvidas, basta responder a este email.';
@@ -211,8 +217,10 @@ module.exports=function registerCtaInterest(app){
   try{
    const draft=db.prepare('SELECT subject,body,updated_at FROM prospect_cta_campaign_draft WHERE id=1').get()||
     {subject:DEFAULT_SUBJECT,body:DEFAULT_BODY,updated_at:null};
+   const example=compose({subject:draft.subject,body:draft.body},{name:'Exemplo',company:'Empresa exemplo'});
    res.json({...list(),send_limit:limits(),draft,
-    suggested:{subject:DEFAULT_SUBJECT,body:DEFAULT_BODY}});
+    suggested:{subject:DEFAULT_SUBJECT,body:DEFAULT_BODY},
+    example_html:example.html});
   }
   catch(e){console.error('[cta-interest] list:',e.message);res.status(500).json({error:'Não foi possível carregar o grupo de CTA.'});}
  });
@@ -249,7 +257,7 @@ module.exports=function registerCtaInterest(app){
    res.json({count:selected.length,ready_count:ready.length,
     ready:ready.map(r=>({id:r.id,company:r.company,email:r.email,subject:personalized(c.subject,r)})),
     blocked:blocked.map(r=>({id:r.id,company:r.company,reason:r.blocked_reason})),limit:limits(),
-    example:ready.length?compose(c,ready[0]):null});
+    example:compose(c,ready[0]||{name:'Exemplo',company:'Empresa exemplo'})});
   }catch(e){res.status(e.http||400).json({error:e.message});}
  });
  app.post('/api/crm/cta-interest/send-one',requireAdmin,async(req,res)=>{
