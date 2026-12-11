@@ -18,7 +18,7 @@ function setup(){
  );
  db.prepare("INSERT INTO users(id,name,company,email,phone,is_prospect) VALUES (1,'Empresa A','Empresa A','geral@a.pt','',1),(2,'Empresa B','Empresa B','geral@b.pt','',1),(3,'Empresa C','Empresa C','geral@c.pt','',1)").run();
  db.prepare("INSERT INTO prospect_crm(user_id,lead_status,cta_click_count) VALUES (1,'contactado',2),(2,'contactado',1),(3,'contactado',0)").run();
- db.prepare("INSERT INTO email_unsubscribes(email) VALUES ('geral@b.pt')").run();
+
  const handlers={};let sends=0;
  const source=fs.readFileSync(path.join(__dirname,'prospect-cta-interest.js'),'utf8');
  const mod={exports:{}};
@@ -38,6 +38,7 @@ function setup(){
   post:(route,...callbacks)=>{handlers['POST '+route]=callbacks.at(-1)},
   patch:(route,...callbacks)=>{handlers['PATCH '+route]=callbacks.at(-1)}
  });
+ db.prepare("INSERT INTO email_unsubscribes(email) VALUES ('geral@b.pt')").run();
  const call=async(method,route,body={},params={})=>{
   const result={code:200,body:null};
   const res={status(code){result.code=code;return this;},json(obj){result.body=obj;return this;}};
