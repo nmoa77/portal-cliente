@@ -110,8 +110,12 @@
   const rotation=root.querySelector('[data-rotation]');
   if(row.custom_value){
    const parts=['Pesquisa escolhida: '+row.custom_value];
+   if(p.topicCategory){
+    parts.push('Diretório do setor: '+p.topicCategory);
+    parts.push('Páginas consultadas: '+(p.pagesDone||0)+'/'+(p.pagesTotal||0));
+   }
    if(p.queriesTotal)parts.push('Consultas Google: '+(p.queriesDone||0)+'/'+p.queriesTotal);
-   if(p.discoveredUrls!=null)parts.push('Páginas descobertas: '+p.discoveredUrls);
+   if(!p.topicCategory&&p.discoveredUrls!=null)parts.push('Páginas descobertas no Google: '+p.discoveredUrls);
    if(p.extracted!=null)parts.push('Contactos nas fichas: '+p.extracted+' · Duplicados na ronda: '+(p.rejectedDuplicate||0)+' · Emails rejeitados: '+(p.rejectedEmail||0));
    rotation.textContent=parts.join(' · ');
   }else if(p.queriesTotal>0){
@@ -201,7 +205,7 @@
   const el=document.createElement('section');el.id='duit-prospect-auto';el.className='duit-auto';
   el.innerHTML=[
    '<div class="duit-auto-top"><div><h3>Prospecção automática DUIT</h3>',
-   '<p>Dias úteis às 09:00 · Hora de Lisboa · Pesquisa Google · Até 100 empresas por execução</p>',
+   '<p>Dias úteis às 09:00 · Hora de Lisboa · Pesquisa por setor e fontes públicas · Até 100 empresas por execução</p>',
    '<div class="duit-auto-info"><span data-dot class="duit-auto-dot"></span><span data-state>A consultar estado…</span></div>',
    '<div data-result class="duit-auto-result"></div><div data-crm-total class="duit-auto-result"></div><div class="duit-auto-rotation" data-rotation></div><div class="duit-auto-reasons" data-reasons></div></div>',
    '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
@@ -212,7 +216,7 @@
    ' placeholder="Ex.: imobiliárias em Vila Real, psicólogos em Braga ou https://empresa.pt">',
    '<button type="submit" class="duit-auto-button" data-custom-start>Pesquisar no portal</button>',
    '<a class="duit-custom-link" data-google-link target="_blank" rel="noopener noreferrer" aria-disabled="true">Abrir no Google</a></div>',
-   '<p class="duit-custom-help" data-custom-help>Pesquise por palavras-chave ou cole o URL de uma empresa. Se o Google limitar o servidor, pode abrir a pesquisa no navegador e depois analisar diretamente o site.</p>',
+   '<p class="duit-custom-help" data-custom-help>Para setores conhecidos, o portal consulta diretórios de empresas com emails públicos. Para pesquisa livre, utiliza o Google; se este limitar o servidor, pode abrir os resultados no navegador ou analisar diretamente um site.</p>',
    '</form>',
    '<div class="duit-auto-loader" data-loader hidden role="status" aria-live="polite">',
    '<div class="duit-auto-loading-header"><div class="duit-auto-loading-label"><span class="duit-auto-spin" aria-hidden="true"></span>',
