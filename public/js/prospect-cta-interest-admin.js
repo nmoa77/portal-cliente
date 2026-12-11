@@ -142,14 +142,15 @@
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
    '<p class="ci-note">Utiliza o template HTML oficial DUIT Design, com topo, logótipo, oferta dos 84 €, vantagens, assinatura e rodapé. O botão leva à página final; só a aceitação cria uma adesão por formalizar (não um Lead nem uma subscrição).</p></div>'+
-   '<div><div class="ci-label">Pré-visualização do HTML oficial DUIT Design</div><div class="ci-preview" data-preview>'+
-   '<div class="ci-muted" style="margin-bottom:10px">Exemplo demonstrativo com o topo, logótipo, oferta, assinatura e rodapé. O link real só é gerado após confirmar o envio.</div>'+
-   '<iframe title="Exemplo de email DUIT Design" data-mail-preview sandbox="" referrerpolicy="no-referrer" loading="lazy" style="display:block;width:100%;height:740px;background:#fff;border:1px solid #e4e9e9;border-radius:9px"></iframe></div>'+
-   '<div class="ci-actions"><button class="ci-btn ghost" data-suggested type="button">Aplicar texto sugerido</button><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
+   '<div><div class="ci-label">Pré-visualização do HTML oficial DUIT Design</div>'+
+   '<div class="ci-actions" style="margin:6px 0 12px"><button class="ci-btn ghost" data-suggested type="button">Aplicar texto sugerido</button><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
    '<button class="ci-btn secondary" data-preview-btn type="button">Validar e pré-visualizar</button>'+
    '<button class="ci-btn" data-send-btn type="button" disabled>Enviar selecionados</button></div>'+
    '<label class="ci-agree"><input type="checkbox" class="ci-check" data-legal>Confirmo que tenho uma base legal adequada para contactar os destinatários e que revi a mensagem e a lista.</label>'+
-   '<div class="ci-message" data-status-message role="status" aria-live="polite"></div></div></div></section></div>';
+   '<div class="ci-message" data-status-message role="status" aria-live="polite"></div>'+
+   '<div class="ci-preview" data-preview>'+
+   '<div class="ci-muted" style="margin-bottom:10px">Exemplo demonstrativo com o topo, logótipo, oferta, assinatura e rodapé. O link real só é gerado após confirmar o envio.</div>'+
+   '<iframe title="Exemplo de email DUIT Design" data-mail-preview sandbox="" referrerpolicy="no-referrer" loading="lazy" style="display:block;width:100%;height:740px;background:#fff;border:1px solid #e4e9e9;border-radius:9px"></iframe></div></div></div></section></div>';
   root().querySelector('[data-stage-filter]').value=stageFilter;
   const sampleFrame=root().querySelector('[data-mail-preview]');
   if(sampleFrame)sampleFrame.srcdoc=data.example_html||'';
