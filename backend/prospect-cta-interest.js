@@ -80,8 +80,8 @@ function reason(r){
 function list(){
  const rows=db.prepare(rowSQL+' ORDER BY COALESCE(c.proposal_view_count,0) DESC,COALESCE(c.cta_click_count,0) DESC,c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
   ...row,
-  offer_accepted:Boolean(row.offer_accepted||row.stage==='adesao_pendente'||row.lead_status==='oferta_aceite'),
-  converted_to_lead:!Boolean(row.offer_accepted||row.stage==='adesao_pendente'||row.lead_status==='oferta_aceite') &&
+  offer_accepted:Boolean(row.offer_accepted),
+  converted_to_lead:!Boolean(row.offer_accepted) &&
    Boolean(row.converted_to_lead||String(row.outreach_response||'').trim()||String(row.outreach_question||'').trim()),
   blocked_reason:reason(row),eligible:!reason(row)
  }));
@@ -227,7 +227,10 @@ module.exports=function registerCtaInterest(app){
    const next=clean(req.body?.next_contact_at,10);
    if(!Number.isSafeInteger(id)||id<1||!STAGES.has(stage)||(next&&!/^\d{4}-\d{2}-\d{2}$/.test(next)))
     return res.status(400).json({error:'Estado ou data inválidos.'});
-   if(!db.prepare(rowSQL+' AND u.id=?').get(id))return res.status(404).json({error:'Contacto CTA não encontrado.'});
+   const existing=db.prepare(rowSQL+' AND u.id=?').get(id);
+   if(!existing)return res.status(404).json({error:'Contacto CTA não encontrado.'});
+   if(stage==='adesao_pendente'&&!existing.offer_accepted)
+    return res.status(409).json({error:'A adesão pendente só pode resultar da aceitação na página final.'});
    db.prepare("INSERT INTO prospect_cta_followups(user_id,stage,notes,next_contact_at) VALUES (?,?,?,?) "+
     "ON CONFLICT(user_id) DO UPDATE SET stage=excluded.stage,notes=excluded.notes,next_contact_at=excluded.next_contact_at,updated_at=datetime('now')")
     .run(id,stage,notes,next||null);
