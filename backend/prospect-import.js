@@ -29,6 +29,8 @@ function importCandidates(entries,{limit=100}={}){
  if(cols.has('landing_page_id')&&!lp)throw Error('Landing Page predefinida ativa em falta');
  if(cols.has('email_template_id')&&!tpl)throw Error('Abordagem de email predefinida ativa em falta');
  let imported=0,skipped=0;const issues=[];
+ const reasons={invalid:0,existingEmail:0,existingCompany:0,existingWebsite:0,previouslyDeleted:0};
+ const skip=(reason)=>{skipped++;reasons[reason]=(reasons[reason]||0)+1;};
  // A conta fica inativa e com password aleatória desconhecida: não abre acesso ao portal.
  const passwordHash=bcrypt.hashSync(crypto.randomBytes(32).toString('hex'),10);
  db.transaction(()=>{
@@ -42,12 +44,14 @@ function importCandidates(entries,{limit=100}={}){
    // Só empresas com nome, localidade continental confirmada, prova pública e email profissional.
    if(company.length<4||!validEmail(email)||!location||!source||
       !/^https:\/\//i.test(source)||entry.status!=='verified_public_listing'){
-    skipped++;continue;
+    skip('invalid');continue;
    }
-   if(seenEmails.has(email)||seenCompanies.has(cn)||(wn&&seenWebsites.has(wn))||
-      deletedEmails.has(email)||deletedCompanies.has(cn)||wasDeleted(email)){
-    skipped++;continue;
+   if(deletedEmails.has(email)||deletedCompanies.has(cn)||wasDeleted(email)){
+    skip('previouslyDeleted');continue;
    }
+   if(seenEmails.has(email)){skip('existingEmail');continue;}
+   if(seenCompanies.has(cn)){skip('existingCompany');continue;}
+   if(wn&&seenWebsites.has(wn)){skip('existingWebsite');continue;}
    try{
     const result=db.prepare("INSERT INTO users (name,email,password_hash,role,company,phone,is_prospect,is_active) VALUES (?,?,?,'client',?,NULL,1,0)")
       .run(company,email,passwordHash,company);
@@ -72,6 +76,6 @@ function importCandidates(entries,{limit=100}={}){
    }catch(e){issues.push({company,error:String(e.message||e).slice(0,160)});throw e;}
   }
  })();
- return {imported,skipped,issues};
+ return {imported,skipped,issues,reasons};
 }
 module.exports={importCandidates};
