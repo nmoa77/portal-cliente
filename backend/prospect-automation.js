@@ -35,8 +35,11 @@ function register(app){
    try{errors=x.errors_json?JSON.parse(x.errors_json):[];}catch(_){}
    return {...x,progress,errors:Array.isArray(errors)?errors.slice(-15):[]};
   });
+  const crmTotal=db.prepare('SELECT COUNT(*) c FROM prospect_crm').get().c;
+  const neraTotal=db.prepare("SELECT COUNT(*) c FROM prospect_crm WHERE notes LIKE '%nera.pt%'").get().c;
   return {enabled:getEnabled(),running:inFlight,timezone:'Europe/Lisbon',
-   schedule:'Dias úteis, 09:00 (Lisboa)',target:100,rotation:research.stats(db),recent};
+   schedule:'Dias úteis, 09:00 (Lisboa)',target:100,rotation:research.stats(db),
+   crmCounts:{total:crmTotal,fromNera:neraTotal},recent};
  }
  const updateProgress=db.prepare("UPDATE prospect_auto_runs SET sources_checked=?,candidates_found=?,error_count=?,progress_json=?,errors_json=? WHERE id=?");
  const finish=db.prepare("UPDATE prospect_auto_runs SET status=?,sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,progress_json=?,finished_at=datetime('now') WHERE id=?");
