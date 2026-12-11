@@ -2,7 +2,7 @@
 (()=>{
  'use strict';
  const endpoint='/api/crm/prospect-automation';
- let loading=false,startedAt=0,lastWasRunning=false;
+ let loading=false,startedAt=0,lastWasRunning=false,lastCrmRefreshRun=0;
  const safe=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function styles(){
   if(document.getElementById('duit-auto-css'))return;
@@ -74,6 +74,7 @@
  function render(data){
   const root=document.getElementById('duit-prospect-auto');if(!root)return;
   const row=(data.recent||[])[0]||null,p=row?.progress||{},running=!!data.running;
+  const hadActiveRun=lastWasRunning;
   lastWasRunning=running;
   root.querySelector('[data-enabled]').checked=!!data.enabled;
   const btn=root.querySelector('[data-start]');btn.disabled=running;btn.textContent=running?'Pesquisa em curso…':'Pesquisar agora';
@@ -140,6 +141,16 @@
    const li=document.createElement('li');
    li.textContent=(item.source?item.source+' — ':'')+(item.error||'Erro desconhecido');
    list.appendChild(li);
+  }
+  // Uma importação bem sucedida deve aparecer imediatamente na tabela do CRM,
+  // sem exigir ao utilizador sair da página ou atualizar o navegador.
+  if(hadActiveRun&&!running&&Number(row.imported||0)>0&&row.id!==lastCrmRefreshRun){
+   lastCrmRefreshRun=row.id;
+   if(typeof window.viewProspects==='function'){
+    Promise.resolve().then(()=>window.viewProspects(document.getElementById('main'))).catch(err=>{
+     console.warn('[prospect-auto] atualização da tabela:',err.message);
+    });
+   }
   }
  }
  async function refresh(force){
