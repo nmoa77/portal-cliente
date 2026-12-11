@@ -45,6 +45,20 @@ function installSchema(){
  ])if(!cols.has(name))db.exec('ALTER TABLE prospect_cta_followup_sends ADD COLUMN '+name+' '+type);
  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_cta_followup_conversion_token "+
   "ON prospect_cta_followup_sends(conversion_token) WHERE conversion_token IS NOT NULL");
+ // Reconciliar eventuais confirmações registadas antes da distinção entre
+ // Lead e adesão pendente. Preserva as fichas e histórico existentes.
+ db.prepare(
+  "UPDATE prospect_crm SET lead_status='oferta_aceite',updated_at=datetime('now') "+
+  "WHERE lead_status='interessado' AND user_id IN ("+
+  "SELECT user_id FROM prospect_cta_followup_sends "+
+  "WHERE conversion_service='duit_design_offer' AND converted_at IS NOT NULL)"
+ ).run();
+ db.prepare(
+  "UPDATE prospect_cta_followups SET stage='adesao_pendente',updated_at=datetime('now') "+
+  "WHERE stage='em_conversa' AND user_id IN ("+
+  "SELECT user_id FROM prospect_cta_followup_sends "+
+  "WHERE conversion_service='duit_design_offer' AND converted_at IS NOT NULL)"
+ ).run();
 }
 const rowSQL=[
  "SELECT u.id,u.name,u.company,u.email,u.phone,c.sector,c.location,c.lead_status,",
