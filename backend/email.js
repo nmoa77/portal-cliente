@@ -299,7 +299,7 @@ const T = {
     ];
     const scope = 'O serviço destina-se às necessidades gráficas correntes da empresa. Os prazos são acordados em cada pedido; projetos de grande dimensão ou fora do âmbito habitual são avaliados antes de avançar.';
     const intro = followup ? String(options.message||'Já teve oportunidade de visitar a nossa página DUIT Design. Quer avançar com o seu designer por um valor mensal? A oferta de adesão continua disponível.').trim() : 'Obrigado pelo interesse na DUIT Design. Ter um designer para a sua empresa é mais simples do que imagina.';
-    const close = followup ? 'Já conhece a nossa proposta. Pode passar diretamente à página final, rever as condições e confirmar a adesão. Não terá de preencher novamente a Landing Page e não é efetuada qualquer cobrança automática.' : (/^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o interesse e aceitar as condições da oferta ou esclarecer dúvidas.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.');
+    const close = followup ? 'Quer avançar? Veja as condições da oferta e confirme a adesão no botão abaixo.' : (/^[a-f0-9]{48}$/.test(interestToken) ? 'Está pronto para ter o seu designer? Na página seguinte pode confirmar o interesse e aceitar as condições da oferta ou esclarecer dúvidas.' : 'Quer avançar ou esclarecer alguma dúvida? Entre em contacto comigo, sem compromisso.');
     const body = [
       greeting, '', intro, '',
       'Oferta de adesão: 30% de desconto no primeiro mês.',
