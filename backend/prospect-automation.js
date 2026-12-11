@@ -59,7 +59,7 @@ function register(app){
       ?{queries:[],sources:[{name:'Site indicado pelo utilizador',url:custom.value,
          kind:'manual',sector:'Serviços',location:'',follow:true,maxDetails:8}]}
       :{queries:[{id:null,query:custom.value,sector:'',district:''}],sources:[]})
-    :research.plan(db,{queries:9,seeds:3});
+    :research.plan(db,{queries:9,seeds:15});
    const result=await discover({
     limit:300,onProgress,researchPlan:plan,
     shouldSkipUrl:custom?()=>false:(url=>research.seenRecently(db,url,21)),
