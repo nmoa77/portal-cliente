@@ -76,7 +76,7 @@ function reason(r){
  return '';
 }
 function list(){
- const rows=db.prepare(rowSQL+' ORDER BY c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
+ const rows=db.prepare(rowSQL+' ORDER BY COALESCE(c.proposal_view_count,0) DESC,COALESCE(c.cta_click_count,0) DESC,c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
   ...row,
   converted_to_lead:Boolean(row.converted_to_lead||String(row.outreach_response||'').trim()||String(row.outreach_question||'').trim()),
   blocked_reason:reason(row),eligible:!reason(row)
@@ -95,7 +95,7 @@ function limits(){
   monthly_remaining:Math.max(0,3000-monthlyExisting-monthly)};
 }
 const DEFAULT_SUBJECT='Uma sugestão para a {empresa}';
-const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nEstou a contactar a {empresa} porque acredito que podemos ajudar a melhorar a sua comunicação visual.\n\nGostaria de preparar duas sugestões práticas, ajustadas ao seu negócio. Para isso, precisava apenas de saber o que faz mais sentido neste momento: identidade visual, materiais gráficos, redes sociais ou website.\n\nBasta responder a este email com a área que considera prioritária. Eu próprio darei seguimento, sem compromisso.\n\nCumprimentos,\nNuno\nDUIT';
+const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nHá uns dias partilhei convosco uma apresentação da DUIT e gostava de fazer apenas uma pergunta:\n\nNa {empresa}, qual seria a prioridade neste momento: melhorar a identidade visual, os materiais gráficos, as redes sociais ou o website?\n\nSe me responder com a área que considera mais importante, envio-lhe pessoalmente duas sugestões concretas, sem compromisso.\n\nCumprimentos,\nNuno\nDUIT';
 function campaign(body){
  const subject=clean(body?.subject,180),message=clean(body?.body,5000);
  if(subject.length<5||message.length<35)throw Object.assign(Error('Indique um assunto e uma mensagem de seguimento.'),{http:400});
