@@ -27,7 +27,9 @@ const others=[
 ];
 // Fontes com erros conhecidos de certificado TLS ficam fora da fila automática,
 // sem desativar a verificação de certificados HTTPS.
-const defaults=[...hubs,...others];
+// Dar prioridade a diretórios com emails visíveis na própria listagem.
+// Os agregadores de fichas ficam como fontes adicionais.
+const defaults=[...others,...hubs];
 function valid(s){
  if(!s||typeof s.url!=='string')return false;
  try{
