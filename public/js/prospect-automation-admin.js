@@ -39,6 +39,7 @@
    '.duit-auto-errors summary{cursor:pointer;color:#a2562f;font-size:12px;font-weight:700}',
    '.duit-auto-errors ul{padding:0 0 0 18px;margin:9px 0 0;display:grid;gap:6px}',
    '.duit-auto-errors li{font-size:11px;color:#6b5350;overflow-wrap:anywhere;line-height:1.5}',
+   '.duit-auto-source-list li{font-size:11px;color:#405b62;overflow-wrap:anywhere;line-height:1.6}',
    '.duit-auto-note{font-size:11px!important;color:#77858a!important;margin-top:9px!important}',
    '.duit-custom-search{margin:18px 0 0;padding-top:16px;border-top:1px solid #ecf1f1}',
    '.duit-custom-search label{display:block;color:#223a3b;font-size:13px;font-weight:800;margin-bottom:8px}',
@@ -135,6 +136,20 @@
    startedAt=new Date(d).getTime()||Date.now();
    root.querySelector('[data-elapsed]').textContent=elapsed(startedAt);
   }
+  const sourceReports=Array.isArray(p.sourceReports)?p.sourceReports:[];
+  const sourcePanel=root.querySelector('[data-source-report]');
+  sourcePanel.hidden=!sourceReports.length;
+  const sourceList=root.querySelector('[data-source-report-list]');
+  sourceList.replaceChildren();
+  for(const entry of sourceReports){
+   const li=document.createElement('li');
+   li.textContent=(entry.source||entry.url||'Página')+
+    ' — emails na página: '+(entry.emailsOnPage||0)+
+    ' · fichas extraídas: '+(entry.cardsExtracted||0)+
+    ' · aceites: '+(entry.accepted||0)+
+    (entry.error?' · erro: '+entry.error:'');
+   sourceList.appendChild(li);
+  }
   const errors=Array.isArray(row.errors)?row.errors:[];
   const details=root.querySelector('[data-errors]'),list=root.querySelector('[data-error-list]');
   details.hidden=!errors.length;
@@ -196,6 +211,7 @@
    '<span>Tempo: <b data-elapsed>0m 00s</b></span></div></div>',
    '<details class="duit-auto-errors" data-errors hidden><summary>Ver erros da última pesquisa (<span data-error-count>0</span>)</summary>',
    '<ul data-error-list></ul></details>',
+   '<details class="duit-auto-errors" data-source-report hidden><summary>Ver diagnóstico por fonte (emails, fichas e contactos aceites)</summary><ul class="duit-auto-source-list" data-source-report-list></ul></details>',
    '<p class="duit-auto-note">Fontes públicas. Os contactos são validados antes da importação. Não envia emails automaticamente.</p>'
   ].join('');
   kpis.parentNode.insertBefore(el,kpis);
