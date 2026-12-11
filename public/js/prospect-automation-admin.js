@@ -57,7 +57,7 @@
   const date=new Date(String(s).replace(' ','T')+'Z');
   return Number.isNaN(date.getTime())?String(s):date.toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'});
  }
- const phases={searching:'A descobrir novas empresas por região e setor',search_done:'Nova pesquisa concluída',preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
+ const phases={searching:'A pesquisar no Google por região e setor',search_done:'Nova pesquisa concluída',preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
  function elapsed(start){
   const seconds=Math.max(0,Math.floor((Date.now()-start)/1000));
   return Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s';
@@ -142,7 +142,7 @@
   const el=document.createElement('section');el.id='duit-prospect-auto';el.className='duit-auto';
   el.innerHTML=[
    '<div class="duit-auto-top"><div><h3>Prospecção automática DUIT</h3>',
-   '<p>Dias úteis às 09:00 · Hora de Lisboa · Até 100 empresas por execução</p>',
+   '<p>Dias úteis às 09:00 · Hora de Lisboa · Pesquisa Google · Até 100 empresas por execução</p>',
    '<div class="duit-auto-info"><span data-dot class="duit-auto-dot"></span><span data-state>A consultar estado…</span></div>',
    '<div data-result class="duit-auto-result"></div><div class="duit-auto-rotation" data-rotation></div><div class="duit-auto-reasons" data-reasons></div></div>',
    '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
