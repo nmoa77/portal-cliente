@@ -19,7 +19,7 @@ const hubs=[
 ];
 // Páginas reais do diretório NERA: fichas com nome, atividade, morada e email.
 // sf_paged é o parâmetro de paginação pública usado pelo próprio diretório.
-const neraPages=Array.from({length:22},(_,index)=>({
+const neraPages=Array.from({length:24},(_,index)=>({
  name:'NERA Algarve · página '+(index+1),
  url:'https://nera.pt/diretorio-de-empresas'+(index?'?sf_paged='+(index+1):''),
  sector:'Empresas e serviços regionais',
