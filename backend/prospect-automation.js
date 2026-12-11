@@ -5,6 +5,7 @@ const {discover}=require('./prospect-engine');
 const {importCandidates}=require('./prospect-import');
 const research=require('./prospect-research-queue');
 const {parseCustomInput}=require('./prospect-custom-input');
+const {topicSources}=require('./prospect-topic-sources');
 
 function register(app){
  research.ensure(db);
@@ -57,11 +58,15 @@ function register(app){
   try{
    // As pesquisas personalizadas são isoladas da rotação automática.
    // Um endereço HTTPS pode ser analisado diretamente se o Google bloquear pesquisas.
+   let matchedTopic=null;
+   if(custom?.type==='query')matchedTopic=await topicSources(db,custom.value,{count:12});
    const plan=custom
     ?(custom.type==='url'
       ?{queries:[],sources:[{name:'Site indicado pelo utilizador',url:custom.value,
          kind:'manual',sector:'Serviços',location:'',follow:true,maxDetails:8}]}
-      :{queries:[{id:null,query:custom.value,sector:'',district:''}],sources:[]})
+      :matchedTopic?.sources?.length
+       ?{queries:[],sources:matchedTopic.sources,category:matchedTopic.category,searchMethod:'public-sector-directory'}
+       :{queries:[{id:null,query:custom.value,sector:'',district:''}],sources:[],searchMethod:'google'})
     :research.plan(db,{queries:9,seeds:15});
    const result=await discover({
     limit:300,onProgress,researchPlan:plan,
@@ -77,9 +82,11 @@ function register(app){
    const errors=result.errors.concat(saved.issues);
    const status=saved.imported>0?'completed':(result.progress.googleStatus==='unavailable'&&!result.checked?'blocked':'no_new');
    const message=status==='blocked'
-    ?'Pesquisa Google limitada e nenhuma página empresarial disponível para recolha.'
+    ?'O Google limitou as pesquisas automáticas e não foi identificada uma fonte pública adequada para este assunto.'
     :status==='no_new'
-     ?'Foram consultadas fontes públicas, mas nenhum contacto novo passou os filtros.'
+     ?(matchedTopic?.category
+       ?'Foram consultadas fichas do setor '+matchedTopic.category+', mas ainda não entraram contactos novos no CRM.'
+       :'Foram consultadas fontes públicas, mas nenhum contacto novo passou os filtros.')
      :'Foram importados novos contactos empresariais.';
    const completed={...result.progress,phase:status,currentSource:'',sourceUrl:'',
     resultMessage:message,
