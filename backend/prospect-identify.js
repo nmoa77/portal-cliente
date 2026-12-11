@@ -29,6 +29,10 @@ function getMailtos(html){
  }
  return values;
 }
+function isProfessionalEmail(email){
+ const domain=String(email||'').split('@').pop().toLowerCase();
+ return !!domain&&!/^(?:gmail\.com|hotmail\..+|outlook\..+|yahoo\..+|icloud\.com|sapo\.pt|live\..+|cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt|gov\.pt)$/i.test(domain);
+}
 function mainlandLocation(raw,source){
  const s=toText(raw);
  if(islands.test(s))return '';
@@ -81,7 +85,7 @@ function identify(html,source){
   if(end-start<=5000)blocks.push(page.slice(start,end));
  }
  for(const block of blocks){
-  const emails=getMailtos(block);
+  const emails=getMailtos(block).filter(isProfessionalEmail);
   if(emails.length!==1)continue;
   const email=emails[0];
   if(seen.has(email))continue;
@@ -96,4 +100,4 @@ function identify(html,source){
  }
  return found;
 }
-module.exports={identify,mainlandLocation,getMailtos,toText};
+module.exports={identify,mainlandLocation,getMailtos,toText,isProfessionalEmail};
