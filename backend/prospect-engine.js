@@ -5,7 +5,7 @@ const {validateEmail}=require('./prospect-validator');
 // Só fontes públicas, sem APIs pagas. Não faz suposições a partir do domínio do email.
 async function discover({limit=100,fetcher=globalThis.fetch,onProgress}={}){
  if(typeof fetcher!=='function')throw new Error('Node.js com fetch é necessário');
- const max=Math.min(100,Math.max(1,Number(limit)||100));
+ const max=Math.min(300,Math.max(1,Number(limit)||100));
  const candidates=[],errors=[],seenEmail=new Set(),seenCompany=new Set(),seenWebsite=new Set();
  const sources=getSources();
  let checked=0;
