@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node backend/run.js",
     "dev": "node backend/run.js",
-    "test": "node --test backend/prospect-identify.test.js backend/prospect-detail.test.js backend/prospect-directory.test.js backend/prospect-http.test.js backend/prospect-research-queue.test.js backend/prospect-web-discovery.test.js backend/prospect-custom-input.test.js backend/prospect-directory-links.test.js backend/prospect-automation.test.js backend/prospect-validation.test.js backend/prospect-topic-sources.test.js backend/prospect-verportugal.test.js backend/prospect-cta-interest.test.js backend/prospect-cta-reply-action.test.js backend/prospect-cta-final-offer.test.js"
+    "test": "node --test backend/prospect-identify.test.js backend/prospect-detail.test.js backend/prospect-directory.test.js backend/prospect-http.test.js backend/prospect-research-queue.test.js backend/prospect-web-discovery.test.js backend/prospect-custom-input.test.js backend/prospect-directory-links.test.js backend/prospect-automation.test.js backend/prospect-validation.test.js backend/prospect-topic-sources.test.js backend/prospect-verportugal.test.js backend/prospect-cta-interest.test.js backend/prospect-cta-reply-action.test.js backend/prospect-cta-final-offer.test.js backend/prospect-cta-interest-ui.test.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
