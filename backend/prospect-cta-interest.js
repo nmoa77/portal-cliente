@@ -34,6 +34,14 @@ function installSchema(){
   "id INTEGER PRIMARY KEY CHECK(id=1),subject TEXT NOT NULL,body TEXT NOT NULL,"+
   "updated_at TEXT NOT NULL DEFAULT(datetime('now')));"
  );
+ // Evolução aditiva da tabela existente: manter histórico e envio anteriores.
+ const cols=new Set(db.prepare('PRAGMA table_info(prospect_cta_followup_sends)').all().map(c=>c.name));
+ for(const [name,type] of [
+  ['conversion_token','TEXT'],['converted_at','TEXT'],
+  ['conversion_service','TEXT'],['conversion_message','TEXT']
+ ])if(!cols.has(name))db.exec('ALTER TABLE prospect_cta_followup_sends ADD COLUMN '+name+' '+type);
+ db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_cta_followup_conversion_token "+
+  "ON prospect_cta_followup_sends(conversion_token) WHERE conversion_token IS NOT NULL");
 }
 const rowSQL=[
  "SELECT u.id,u.name,u.company,u.email,u.phone,c.sector,c.location,c.lead_status,",
@@ -41,6 +49,8 @@ const rowSQL=[
  "c.cta_target_url,c.proposal_view_count,c.email_open_count,c.email_sent_at,c.resend_status,",
  "COALESCE(f.stage,'por_analisar') stage,COALESCE(f.notes,'') followup_notes,f.next_contact_at,",
  "f.last_followup_at,f.last_subject,f.last_send_status,f.last_error,",
+ "EXISTS(SELECT 1 FROM prospect_cta_followup_sends sent WHERE sent.user_id=u.id AND sent.converted_at IS NOT NULL) converted_to_lead,",
+ "(SELECT sent.conversion_service FROM prospect_cta_followup_sends sent WHERE sent.user_id=u.id AND sent.converted_at IS NOT NULL ORDER BY sent.id DESC LIMIT 1) requested_service,",
  "EXISTS(SELECT 1 FROM email_unsubscribes x WHERE lower(trim(x.email))=lower(trim(u.email))) unsubscribed,",
  "EXISTS(SELECT 1 FROM deleted_prospects d WHERE lower(trim(d.email))=lower(trim(u.email))",
  "OR (COALESCE(trim(d.company),'')<>'' AND lower(trim(d.company))=lower(trim(u.company)))) do_not_contact,",
@@ -50,6 +60,7 @@ const rowSQL=[
  "WHERE u.is_prospect=1 AND COALESCE(c.cta_click_count,0)>0"
 ].join(' ');
 function reason(r){
+ if(r.converted_to_lead)return 'Pedido recebido — já é Lead';
  if(r.unsubscribed)return 'Cancelou as comunicações';
  if(r.do_not_contact)return 'Não contactar';
  if(!emailOK(r.email))return 'Email inválido';
@@ -65,7 +76,8 @@ function list(){
  const rows=db.prepare(rowSQL+' ORDER BY c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
   ...row,blocked_reason:reason(row),eligible:!reason(row)
  }));
- return {count:rows.length,eligible:rows.filter(x=>x.eligible).length,
+ return {count:rows.length,converted:rows.filter(x=>x.converted_to_lead).length,
+  eligible:rows.filter(x=>x.eligible).length,
   excluded:rows.filter(x=>!x.eligible).length,rows};
 }
 function limits(){
@@ -77,21 +89,23 @@ function limits(){
   daily_remaining:Math.max(0,Math.min(BATCH_DAILY_CAP-followups,100-dailyExisting-followups)),
   monthly_remaining:Math.max(0,3000-monthlyExisting-monthly)};
 }
-const DEFAULT_SUBJECT='Uma questão rápida sobre a {empresa}';
-const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nGostaria de perceber se há alguma necessidade de design ou comunicação em que possamos ajudar a {empresa}.\n\nPodemos trabalhar a identidade visual, materiais gráficos ou a comunicação digital, consoante as prioridades da sua empresa.\n\nSe fizer sentido, basta responder a este email com a área que gostaria de melhorar. Terei todo o gosto em apresentar uma sugestão concreta.\n\nCumprimentos,\nNuno\nDUIT';
+const DEFAULT_SUBJECT='Uma ideia para a {empresa}';
+const DEFAULT_BODY='Olá,\n\nSou o Nuno, da DUIT.\n\nA comunicação da {empresa} pode ganhar mais clareza e impacto com algumas decisões de design bem pensadas.\n\nSe tiver um projeto em mente, gostava de perceber qual é a sua prioridade: identidade visual, materiais gráficos, redes sociais ou website.\n\nPode escolher a área que pretende melhorar através do botão abaixo. Eu próprio respondo com uma sugestão de abordagem, sem compromisso.\n\nCumprimentos,\nNuno\nDUIT';
 function campaign(body){
  const subject=clean(body?.subject,180),message=clean(body?.body,5000);
  if(subject.length<5||message.length<35)throw Object.assign(Error('Indique um assunto e uma mensagem de seguimento.'),{http:400});
  if(/[\r\n]/.test(subject))throw Object.assign(Error('O assunto não pode conter quebras de linha.'),{http:400});
  return {subject,body:message,hash:crypto.createHash('sha256').update(subject+'\n'+message).digest('hex')};
 }
-function compose(c,r){
- const subject=personalized(c.subject,r),body=personalized(c.body,r);
+function compose(c,r,url=''){
+ const subject=personalized(c.subject,r);
+ const body=personalized(c.body,r)+(url?'\n\nPedir uma sugestão à DUIT: '+url:'');
  const html='<!doctype html><html lang="pt"><body style="margin:0;padding:24px;background:#f7f8f8;color:#233338;font-family:Arial,sans-serif">'+
  '<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">'+
  '<table role="presentation" width="580" style="max-width:580px;width:100%;background:#fff;border-radius:14px;overflow:hidden">'+
  '<tr><td style="padding:24px 30px;border-top:5px solid #ffd200"><div style="font-size:23px;font-weight:800">DUIT<span style="color:#16b3b1">.</span></div></td></tr>'+
- '<tr><td style="padding:0 30px 28px;line-height:1.75;font-size:15px;white-space:pre-line">'+escapeHtml(body)+'</td></tr>'+
+ '<tr><td style="padding:0 30px 16px;line-height:1.75;font-size:15px;white-space:pre-line">'+escapeHtml(personalized(c.body,r))+'</td></tr>'+
+ (url?'<tr><td align="center" style="padding:3px 30px 28px"><a href="'+escapeHtml(url)+'" style="display:inline-block;background:#ffd200;color:#132326;border-radius:8px;padding:15px 25px;font-size:15px;font-weight:800;text-decoration:none">Quero uma sugestão para a minha empresa</a><div style="font-size:12px;color:#7c898c;margin-top:12px">Escolha a área a melhorar. Não tem compromisso.</div></td></tr>':'')+
  '<tr><td style="padding:20px 30px;border-top:1px solid #edf1f1;font-size:12px;color:#7c898c">DUIT · Design com método</td></tr>'+
  '</table></td></tr></table></body></html>';
  return {subject,body,html};
