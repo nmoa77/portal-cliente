@@ -107,7 +107,7 @@ function register(app){
  });
  app.post('/api/crm/prospect-automation/run',requireAdmin,(_req,res)=>{
   try{
-   const hasInput=req.body&&typeof req.body.input==='string'&&req.body.input.trim().length>0;
+   const hasInput=!!(req.body&&Object.prototype.hasOwnProperty.call(req.body,'input'));
    const custom=hasInput?parseCustomInput(req.body.input):null;
    const result=launch(custom?'custom':'manual',null,custom);
    res.status(result.code||202).json({...result,custom:custom?.display||null});
