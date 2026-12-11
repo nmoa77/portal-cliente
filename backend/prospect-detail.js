@@ -14,7 +14,15 @@ function findLinks(html,pageUrl,{limit=24}={}){
  else{body=body.replace(/<header\b[^>]*>[\s\S]*?<\/header>/gi,'').replace(/<nav\b[^>]*>[\s\S]*?<\/nav>/gi,'').replace(/<footer\b[^>]*>[\s\S]*?<\/footer>/gi,'');}
  for(const m of body.matchAll(/<a\b([^>]*?)href\s*=\s*["']([^"'<> ]+)["']([^>]*)>([\s\S]{0,650}?)<\/a>/gi)){
   const label=fixText(m[4]);let u;
-  try{u=new URL(m[2].replace(/&amp;/g,'&'),pageUrl);}catch(_){continue;}
+  const hrefRaw=String(m[2]||'').trim();
+  // URLs de email, redes sociais codificadas e tokens de tracking não são fichas.
+  if(!hrefRaw||/@|\\|\s/.test(hrefRaw)||/^(?:mailto:|tel:|javascript:|data:|#|\?)/i.test(hrefRaw))continue;
+  if(/^[^/]+\.[^/]+$/.test(hrefRaw)&&!/^https?:/i.test(hrefRaw))continue;
+  if(hrefRaw.length>220||/[a-z0-9_-]{50,}/i.test(hrefRaw))continue;
+  try{u=new URL(hrefRaw.replace(/&amp;/g,'&'),pageUrl);}catch(_){continue;}
+  if(u.pathname.includes('@')||/[a-z0-9_-]{50,}/i.test(u.pathname))continue;
+  const seg=u.pathname.split('/').filter(Boolean).pop()||'';
+  if(seg.length>100||seg.includes('.')&&!/\.(?:html?|php)$/i.test(seg))continue;
   if(u.protocol!=='https:'||u.hostname!==root.hostname||u.pathname===root.pathname||IGNORED_PATH.test(u.pathname))continue;
   if(u.searchParams.size>2)continue;
   u.hash='';u.search='';
