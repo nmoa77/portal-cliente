@@ -134,20 +134,25 @@
    '<tbody data-list></tbody></table></div></section>'+
    '<section class="ci-panel"><h3>Seguimento para a oferta final DUIT Design</h3>'+
    '<p>Já conheceram a LP inicial. O email seguinte leva-os à confirmação final da oferta DUIT Design. Reveja destinatários e conteúdo antes de enviar. Limite de segurança: '+
-   Number(limits.daily_remaining||0)+' envios disponíveis hoje (máximo '+Number(limits.daily_cap||25)+' seguimentos CTA/dia).</p>'+
+   Number(limits.daily_remaining||0)+' envios disponíveis hoje (máximo '+Number(limits.daily_cap||25)+' seguimentos CTA/dia).'+
+   (limits.remaining_reason?' <strong style="color:#9e5e29">'+safe(limits.remaining_reason)+'</strong>':'')+
+   ' Pode sempre pré-visualizar e guardar o HTML, mesmo sem capacidade de envio hoje.</p>'+
    '<div class="ci-compose"><div><label class="ci-label" for="ci-subject">Assunto do email</label>'+
    '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
    '<p class="ci-note">Utiliza o template HTML oficial DUIT Design, com topo, logótipo, oferta dos 84 €, vantagens, assinatura e rodapé. O botão leva à página final; só a aceitação cria uma adesão por formalizar (não um Lead nem uma subscrição).</p></div>+'
-   '<div><div class="ci-label">Pré-visualização da campanha</div><div class="ci-preview" data-preview>'+
-   'Selecione os destinatários e clique em «Validar e pré-visualizar». Nenhuma mensagem é enviada nesta fase.</div>'+
-   '<div class="ci-actions"><button class="ci-btn ghost" data-suggested type="button">Aplicar texto sugerido</button><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>+'
+   '<div><div class="ci-label">Pré-visualização do HTML oficial DUIT Design</div><div class="ci-preview" data-preview>'+
+   '<div class="ci-muted" style="margin-bottom:10px">Exemplo demonstrativo com o topo, logótipo, oferta, assinatura e rodapé. O link real só é gerado após confirmar o envio.</div>'+
+   '<iframe title="Exemplo de email DUIT Design" data-mail-preview sandbox="" referrerpolicy="no-referrer" loading="lazy" style="display:block;width:100%;height:740px;background:#fff;border:1px solid #e4e9e9;border-radius:9px"></iframe></div>'+
+   '<div class="ci-actions"><button class="ci-btn ghost" data-suggested type="button">Aplicar texto sugerido</button><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
    '<button class="ci-btn secondary" data-preview-btn type="button">Validar e pré-visualizar</button>'+
    '<button class="ci-btn" data-send-btn type="button" disabled>Enviar selecionados</button></div>'+
    '<label class="ci-agree"><input type="checkbox" class="ci-check" data-legal>Confirmo que tenho uma base legal adequada para contactar os destinatários e que revi a mensagem e a lista.</label>'+
    '<div class="ci-message" data-status-message role="status" aria-live="polite"></div></div></div></section></div>';
   root().querySelector('[data-stage-filter]').value=stageFilter;
+  const sampleFrame=root().querySelector('[data-mail-preview]');
+  if(sampleFrame)sampleFrame.srcdoc=data.example_html||'';
   repaintList();
   root().addEventListener('input',ev=>{
    if(ev.target.matches('[data-search]')){filter=ev.target.value;repaintList();}
@@ -279,7 +284,7 @@
   finally{btn.disabled=false;btn.textContent=old;}
  }
  async function validate(){
-  if(!selected.size)return setMessage('Selecione pelo menos um contacto elegível.',true);
+  // Permitir ver o HTML oficial mesmo antes de escolher destinatários.
   const el=root(),btn=el.querySelector('[data-preview-btn]');btn.disabled=true;btn.textContent='A validar…';
   try{
    const body={ids:[...selected],subject:el.querySelector('[data-subject]').value,body:el.querySelector('[data-body]').value};
@@ -293,7 +298,9 @@
     (result.blocked.length?'<details><summary>Ver contactos bloqueados ('+result.blocked.length+')</summary>'+
      result.blocked.slice(0,30).map(x=>'<div>'+safe(x.company||x.id)+' — '+safe(x.reason)+'</div>').join('')+'</details>':'');
    el.querySelector('[data-send-btn]').disabled=remain<1;
-   setMessage('Pré-visualização pronta. Nenhum email foi enviado.');
+   setMessage(result.ready_count
+    ?'Pré-visualização pronta. Nenhum email foi enviado.'
+    :'Exemplo HTML apresentado. Selecione contactos elegíveis para ativar o envio.');
   }catch(e){setMessage(e.message,true);preview=null;el.querySelector('[data-send-btn]').disabled=true;}
   finally{btn.disabled=false;btn.textContent='Validar e pré-visualizar';}
  }
