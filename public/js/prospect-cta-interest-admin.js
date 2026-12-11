@@ -126,13 +126,14 @@
    '<p>Reveja o conteúdo e os destinatários antes de enviar. Não mencione os cliques de forma pessoal. Limite de segurança: '+
    Number(limits.daily_remaining||0)+' envios disponíveis hoje (máximo '+Number(limits.daily_cap||25)+' seguimentos CTA/dia).</p>'+
    '<div class="ci-compose"><div><label class="ci-label" for="ci-subject">Assunto do email</label>'+
-   '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.defaults.subject)+'">'+
+   '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
-   '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.defaults.body)+'</textarea>'+
+   '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
    '<p class="ci-note">O email inclui uma opção para deixar de receber comunicações. Os envios ficam registados por empresa.</p></div>'+
    '<div><div class="ci-label">Pré-visualização da campanha</div><div class="ci-preview" data-preview>'+
    'Selecione os destinatários e clique em «Validar e pré-visualizar». Nenhuma mensagem é enviada nesta fase.</div>'+
-   '<div class="ci-actions"><button class="ci-btn secondary" data-preview-btn type="button">Validar e pré-visualizar</button>'+
+   '<div class="ci-actions"><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
+   '<button class="ci-btn secondary" data-preview-btn type="button">Validar e pré-visualizar</button>'+
    '<button class="ci-btn" data-send-btn type="button" disabled>Enviar selecionados</button></div>'+
    '<label class="ci-agree"><input type="checkbox" class="ci-check" data-legal>Confirmo que tenho uma base legal adequada para contactar os destinatários e que revi a mensagem e a lista.</label>'+
    '<div class="ci-message" data-status-message role="status" aria-live="polite"></div></div></div></section></div>';
@@ -161,6 +162,7 @@
     preview=null;root().querySelector('[data-send-btn]').disabled=true;repaintList();
    }else if(b.matches('[data-clear]')){selected.clear();preview=null;root().querySelector('[data-send-btn]').disabled=true;repaintList();}
    else if(b.matches('[data-edit]'))edit(Number(b.dataset.edit));
+   else if(b.matches('[data-save-draft]'))await saveDraft();
    else if(b.matches('[data-preview-btn]'))await validate();
    else if(b.matches('[data-send-btn]'))await send();
    else if(b.matches('[data-refresh]'))await refresh();
@@ -199,6 +201,20 @@
    }catch(e){btn.disabled=false;btn.textContent='Guardar';alert(e.message);}
   });
  }
+ async function saveDraft(){
+  const el=root();if(!el)return false;
+  const btn=el.querySelector('[data-save-draft]'),old=btn.textContent;
+  btn.disabled=true;btn.textContent='A guardar…';
+  try{
+   await apiReq('/api/crm/cta-interest/draft','PUT',{
+    subject:el.querySelector('[data-subject]').value,
+    body:el.querySelector('[data-body]').value
+   });
+   setMessage('Email de seguimento guardado. Nenhuma mensagem foi enviada.');
+   return true;
+  }catch(e){setMessage(e.message,true);return false;}
+  finally{btn.disabled=false;btn.textContent=old;}
+ }
  async function validate(){
   if(!selected.size)return setMessage('Selecione pelo menos um contacto elegível.',true);
   const el=root(),btn=el.querySelector('[data-preview-btn]');btn.disabled=true;btn.textContent='A validar…';
@@ -229,6 +245,7 @@
   if(!queue.length)return setMessage('Nenhum destinatário elegível disponível para envio.',true);
   const response=window.confirm('Confirma o envio individual de '+queue.length+' email(s) de seguimento?\n\nEstes contactos clicaram no CTA, mas isso não confirma interesse. O envio é irreversível e será registado no CRM.\n\nPretende avançar?');
   if(!response)return;
+  if(!await saveDraft())return;
   busy=true;
   const btn=el.querySelector('[data-send-btn]');btn.disabled=true;
   let sent=0,failed=0,lastError='';
