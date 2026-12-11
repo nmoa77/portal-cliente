@@ -1,5 +1,5 @@
 'use strict';
-const {getMailtos,toText,identify,isProfessionalEmail}=require('./prospect-identify');
+const {getMailtos,toText,identify,isProfessionalEmail,mainlandLocation}=require('./prospect-identify');
 const IGNORED_PATH=/(?:\/(?:politica|privacidade|cookies|contactos|contacto|municipio|noticias|agenda|eventos|formulario|apoio-ao-municipe|login|search|pesquisa|termos|mapa-do-site|documentos?|category|wp-json|wp-content|wp-admin|feed|tags?)(?:\/|$)|\.(?:jpg|jpeg|png|webp|svg|gif|pdf|zip|docx?|xlsx?|xml|json)$)/i;
 const IGNORED_NAME=/^(?:home|in[ií]cio|menu|contactos?|munic[ií]pio|entrar|sobre n[oó]s|turismo|saiba mais|ver mais|ler mais|ver todos|mais informa[çc][õo]es|pesquisa|entradas|[0-9]+|anterior|seguinte)$/i;
 const INSTITUTIONAL=/@(?:cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt)$/i;
@@ -56,11 +56,13 @@ function fromProfile(html,source,pageUrl){
  const text=fixText(detail);
  if(!text)return [];
  // Apenas perfis pertencentes a diretórios com localização identificada.
- const location=source.location||'';
- if(!location)return identify(body,source).filter(x=>x.email===email&&x.company===company);
+ const location=source.kind==='search'?mainlandLocation(detail,{}):(source.location||mainlandLocation(detail,{}));
+ if(!location)return [];
+ // Descobertas por pesquisa têm de mostrar explicitamente a localidade na própria página.
+ const website=source.kind==='search'?new URL(pageUrl).origin+'/':'';
  return [{
    company,email,location,sector:source.sector||'Serviços',
-   website:'',instagram:'',source:pageUrl,evidence:(company+' — '+text).slice(0,650),
+   website,instagram:'',source:pageUrl,evidence:(company+' — '+text).slice(0,650),
    status:'verified_public_listing',outreach_channel:'email'
  }];
 }
