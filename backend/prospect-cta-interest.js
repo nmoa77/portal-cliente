@@ -36,6 +36,9 @@ function installSchema(){
  );
  // Evolução aditiva da tabela existente: manter histórico e envio anteriores.
  const cols=new Set(db.prepare('PRAGMA table_info(prospect_cta_followup_sends)').all().map(c=>c.name));
+ db.exec("CREATE TABLE IF NOT EXISTS crm_lead_state("+
+  "user_id INTEGER PRIMARY KEY,status TEXT NOT NULL DEFAULT 'novo',"+
+  "read_at TEXT,updated_at TEXT DEFAULT(datetime('now')))");
  for(const [name,type] of [
   ['conversion_token','TEXT'],['converted_at','TEXT'],
   ['conversion_service','TEXT'],['conversion_message','TEXT']
@@ -110,8 +113,81 @@ function compose(c,r,url=''){
  '</table></td></tr></table></body></html>';
  return {subject,body,html};
 }
+const SERVICES={
+ design:'Design e identidade visual',
+ grafico:'Materiais gráficos e peças de comunicação',
+ redes:'Redes sociais e conteúdos',
+ site:'Website ou Landing Page',
+ outro:'Ainda não sei — preciso de orientação'
+};
+const PORTAL_URL=(process.env.PORTAL_URL||'https://cliente.duit.pt').replace(/\/+$/,'');
+const validToken=s=>/^[a-f0-9]{48}$/.test(String(s||''));
+function conversionRow(token){
+ if(!validToken(token))return null;
+ return db.prepare(
+ "SELECT f.id send_id,f.user_id,f.converted_at,u.name,u.company,u.email,"+
+ "c.outreach_question,c.outreach_response,c.lead_status "+
+ "FROM prospect_cta_followup_sends f "+
+ "JOIN users u ON u.id=f.user_id "+
+ "JOIN prospect_crm c ON c.user_id=f.user_id "+
+ "WHERE f.conversion_token=? AND f.status='sent' AND u.is_prospect=1 LIMIT 1"
+ ).get(token);
+}
 module.exports=function registerCtaInterest(app){
  installSchema();
+ // Consultar uma ligação não cria Lead: scanners de email também podem abri-la.
+ app.get('/api/public/cta-interest/:token', (req,res)=>{
+  res.set('Cache-Control','no-store');
+  const p=conversionRow(req.params.token);
+  if(!p||p.lead_status==='sem_interesse')return res.status(404).json({error:'Ligação indisponível.'});
+  res.json({ok:true,company:p.company||p.name||'a sua empresa',
+   already_submitted:Boolean(p.converted_at||p.outreach_question||p.outreach_response),
+   services:SERVICES});
+ });
+ // Apenas o clique explícito em "Pedir contacto" cria um Lead.
+ app.post('/api/public/cta-interest/:token/request', (req,res)=>{
+  res.set('Cache-Control','no-store');
+  const service=clean(req.body?.service,20);
+  const message=clean(req.body?.message,1000);
+  if(req.body?.want_contact!==true||!Object.prototype.hasOwnProperty.call(SERVICES,service))
+   return res.status(400).json({error:'Escolha o serviço e confirme que pretende ser contactado.'});
+  if(String(req.body?.message||'').trim().length>1000)
+   return res.status(400).json({error:'A mensagem deve ter no máximo 1000 caracteres.'});
+  const p=conversionRow(req.params.token);
+  if(!p||p.lead_status==='sem_interesse')return res.status(404).json({error:'Ligação indisponível.'});
+  if(p.converted_at||p.outreach_question||p.outreach_response)
+   return res.json({ok:true,already_submitted:true});
+  const description='Pedido de contacto através de Interesse CTA · '+SERVICES[service]+
+   (message?' · '+message:'');
+  try{
+   const converted=db.transaction(()=>{
+    const result=db.prepare(
+     "UPDATE prospect_cta_followup_sends SET converted_at=datetime('now'),"+
+     "conversion_service=?,conversion_message=?,updated_at=datetime('now') "+
+     "WHERE id=? AND converted_at IS NULL AND status='sent'"
+    ).run(service,message||null,p.send_id);
+    if(!result.changes)return false;
+    const updated=db.prepare(
+     "UPDATE prospect_crm SET outreach_question=?,outreach_question_at=COALESCE(outreach_question_at,datetime('now')),"+
+     "lead_status=CASE WHEN lead_status IN ('interessado','proposta') THEN lead_status ELSE 'respondeu' END,"+
+     "updated_at=datetime('now') WHERE user_id=? AND COALESCE(lead_status,'')<>'sem_interesse'"
+    ).run(description,p.user_id);
+    if(!updated.changes)throw new Error('Prospect indisponível');
+    db.prepare(
+     "INSERT INTO prospect_cta_followups(user_id,stage,notes,next_contact_at) VALUES (?,'em_conversa','',date('now')) "+
+     "ON CONFLICT(user_id) DO UPDATE SET stage='em_conversa',next_contact_at=date('now'),updated_at=datetime('now')"
+    ).run(p.user_id);
+    db.prepare(
+     "INSERT OR IGNORE INTO crm_lead_state(user_id,status) VALUES (?,'novo')"
+    ).run(p.user_id);
+    return true;
+   })();
+   res.json({ok:true,already_submitted:!converted});
+  }catch(e){
+   console.error('[cta-interest] conversion:',e.code||'',e.message);
+   res.status(500).json({error:'Não foi possível registar o pedido. Tente novamente.'});
+  }
+ });
  app.get('/api/crm/cta-interest',requireAdmin,(_req,res)=>{
   try{
    const draft=db.prepare('SELECT subject,body,updated_at FROM prospect_cta_campaign_draft WHERE id=1').get()||
