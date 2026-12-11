@@ -134,7 +134,7 @@
    '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
-   '<p class="ci-note">Ao enviar, cada empresa recebe um botão personalizado «Quero uma sugestão para a minha empresa» que abre uma página curta de pedido de contacto. Os envios têm opção para cancelar comunicações e ficam registados por empresa.</p></div>'+
+   '<p class="ci-note">Os destinatários já visitaram a Landing Page. Este email pede uma resposta direta, sem os enviar para outra página. Os envios ficam registados por empresa e incluem cancelamento de comunicações.</p></div>'+
    '<div><div class="ci-label">Pré-visualização da campanha</div><div class="ci-preview" data-preview>'+
    'Selecione os destinatários e clique em «Validar e pré-visualizar». Nenhuma mensagem é enviada nesta fase.</div>'+
    '<div class="ci-actions"><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
@@ -232,7 +232,7 @@
    el.querySelector('[data-preview]').innerHTML=
     '<strong>Selecionados: '+result.count+' · Elegíveis: '+result.ready_count+' · Excluídos: '+result.blocked.length+'</strong>'+
     '<div style="margin:6px 0 12px">Disponíveis para esta ronda: <strong>'+remain+'</strong></div>'+
-    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre><div style="padding:12px;background:#fff2b7;border-radius:8px;font-weight:800;text-align:center;margin:12px 0">Quero uma sugestão para a minha empresa</div><div class="ci-muted">O botão terá uma ligação individual e segura para cada empresa.</div>':'Nenhum contacto elegível neste grupo.')+
+    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre><div style="padding:12px;background:#fff2b7;border-radius:8px;font-weight:800;text-align:center;margin:12px 0">Responder à DUIT</div><div class="ci-muted">O botão abre um email para a DUIT; também é possível responder diretamente ao email recebido.</div>':'Nenhum contacto elegível neste grupo.')+
     (result.blocked.length?'<details><summary>Ver contactos bloqueados ('+result.blocked.length+')</summary>'+
      result.blocked.slice(0,30).map(x=>'<div>'+safe(x.company||x.id)+' — '+safe(x.reason)+'</div>').join('')+'</details>':'');
    el.querySelector('[data-send-btn]').disabled=remain<1;
