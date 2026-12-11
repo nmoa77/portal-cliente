@@ -139,10 +139,10 @@
    '<input class="ci-input" id="ci-subject" data-subject style="width:100%" maxlength="180" value="'+safe(data.draft.subject)+'">'+
    '<label class="ci-label" for="ci-body">Mensagem (use {empresa} para personalizar)</label>'+
    '<textarea class="ci-textarea" id="ci-body" data-body maxlength="5000">'+safe(data.draft.body)+'</textarea>'+
-   '<p class="ci-note">O botão leva diretamente à página FINAL DUIT Design (84 € + IVA no primeiro mês, compromisso mínimo de 2 meses). Não volta à LP inicial. Abrir a página não cria um Lead; só a confirmação explícita da oferta. Os envios são individuais, registados e incluem cancelamento de comunicações.</p></div>'+
+   '<p class="ci-note">Utiliza o template HTML oficial DUIT Design, com topo, logótipo, oferta dos 84 €, vantagens, assinatura e rodapé. O botão leva à página final; só a aceitação cria uma adesão por formalizar (não um Lead nem uma subscrição).</p></div>+'
    '<div><div class="ci-label">Pré-visualização da campanha</div><div class="ci-preview" data-preview>'+
    'Selecione os destinatários e clique em «Validar e pré-visualizar». Nenhuma mensagem é enviada nesta fase.</div>'+
-   '<div class="ci-actions"><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>'+
+   '<div class="ci-actions"><button class="ci-btn ghost" data-suggested type="button">Aplicar texto sugerido</button><button class="ci-btn ghost" data-save-draft type="button">Guardar email</button>+'
    '<button class="ci-btn secondary" data-preview-btn type="button">Validar e pré-visualizar</button>'+
    '<button class="ci-btn" data-send-btn type="button" disabled>Enviar selecionados</button></div>'+
    '<label class="ci-agree"><input type="checkbox" class="ci-check" data-legal>Confirmo que tenho uma base legal adequada para contactar os destinatários e que revi a mensagem e a lista.</label>'+
@@ -174,6 +174,13 @@
    else if(b.matches('[data-edit]'))edit(Number(b.dataset.edit));
    else if(b.matches('[data-register-reply]'))registerReply(Number(b.dataset.registerReply));
    else if(b.matches('[data-go-leads]')&&typeof window.go==='function')window.go('leads');
+   else if(b.matches('[data-suggested]')){
+    const el=root();if(!el)return;
+    el.querySelector('[data-subject]').value=data.suggested?.subject||data.draft.subject;
+    el.querySelector('[data-body]').value=data.suggested?.body||data.draft.body;
+    preview=null;el.querySelector('[data-send-btn]').disabled=true;
+    setMessage('Texto sugerido aplicado. Valide e guarde antes de enviar.');
+   }
    else if(b.matches('[data-save-draft]'))await saveDraft();
    else if(b.matches('[data-preview-btn]'))await validate();
    else if(b.matches('[data-send-btn]'))await send();
@@ -282,7 +289,7 @@
    el.querySelector('[data-preview]').innerHTML=
     '<strong>Selecionados: '+result.count+' · Elegíveis: '+result.ready_count+' · Excluídos: '+result.blocked.length+'</strong>'+
     '<div style="margin:6px 0 12px">Disponíveis para esta ronda: <strong>'+remain+'</strong></div>'+
-    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<pre>'+safe(result.example.body)+'</pre><div style="padding:12px;background:#fff2b7;border-radius:8px;font-weight:800;text-align:center;margin:12px 0">VER A OFERTA E CONFIRMAR INTERESSE →</div><div class="ci-muted">A ligação individual abre a página final DUIT Design, com preço e condições. Só a aceitação converte em Lead.</div>':'Nenhum contacto elegível neste grupo.')+
+    (result.example?'<strong>Assunto:</strong> '+safe(result.example.subject)+'<div class="ci-muted" style="margin:8px 0">Pré-visualização do HTML oficial DUIT Design, incluindo topo e rodapé. O botão tem uma ligação individual apenas no email enviado.</div><iframe title="Pré-visualização HTML DUIT Design" sandbox="" referrerpolicy="no-referrer" loading="lazy" srcdoc="'+safe(result.example.html||'')+'" style="width:100%;height:760px;background:#fff;border:1px solid #e4e9e9;border-radius:9px"></iframe><div class="ci-muted">A aceitação da oferta fica como adesão por formalizar; não é classificada como Lead.</div>':'Nenhum contacto elegível neste grupo.')+
     (result.blocked.length?'<details><summary>Ver contactos bloqueados ('+result.blocked.length+')</summary>'+
      result.blocked.slice(0,30).map(x=>'<div>'+safe(x.company||x.id)+' — '+safe(x.reason)+'</div>').join('')+'</details>':'');
    el.querySelector('[data-send-btn]').disabled=remain<1;
