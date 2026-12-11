@@ -3,6 +3,8 @@
  'use strict';
  const endpoint='/api/crm/prospect-automation';
  let loading=false,startedAt=0,lastWasRunning=false,lastCrmRefreshRun=0;
+ // O painel pertence apenas à vista Prospects, nunca a Leads.
+ function isProspectsView(){return typeof state!=='undefined'&&state.view==='prospects';}
  const safe=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  function styles(){
   if(document.getElementById('duit-auto-css'))return;
@@ -168,7 +170,7 @@
   }
   // Uma importação bem sucedida deve aparecer imediatamente na tabela do CRM,
   // sem exigir ao utilizador sair da página ou atualizar o navegador.
-  if(hadActiveRun&&!running&&Number(row.imported||0)>0&&row.id!==lastCrmRefreshRun){
+  if(isProspectsView()&&hadActiveRun&&!running&&Number(row.imported||0)>0&&row.id!==lastCrmRefreshRun){
    lastCrmRefreshRun=row.id;
    if(typeof window.viewProspects==='function'){
     Promise.resolve().then(()=>window.viewProspects(document.getElementById('main'))).catch(err=>{
@@ -178,6 +180,7 @@
   }
  }
  async function refresh(force){
+  if(!isProspectsView())return;
   const root=document.getElementById('duit-prospect-auto');
   if(!root||loading)return;
   const now=Date.now();if(!force&&!lastWasRunning&&now-lastFetch<14000)return;
@@ -188,6 +191,10 @@
  }
  let lastFetch=0;
  function mount(){
+  if(!isProspectsView()){
+   document.getElementById('duit-prospect-auto')?.remove();
+   return;
+  }
   const main=document.getElementById('main'),kpis=main?.querySelector('.crm-kpis');
   if(!kpis||main.querySelector('#duit-prospect-auto'))return;
   styles();
