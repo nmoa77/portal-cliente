@@ -39,13 +39,13 @@ function register(app){
    schedule:'Dias úteis, 09:00 (Lisboa)',target:100,rotation:research.stats(db),recent};
  }
  const updateProgress=db.prepare("UPDATE prospect_auto_runs SET sources_checked=?,candidates_found=?,error_count=?,progress_json=?,errors_json=? WHERE id=?");
- const finish=db.prepare("UPDATE prospect_auto_runs SET status='completed',sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,progress_json=?,finished_at=datetime('now') WHERE id=?");
+ const finish=db.prepare("UPDATE prospect_auto_runs SET status=?,sources_checked=?,candidates_found=?,imported=?,skipped=?,error_count=?,errors_json=?,progress_json=?,finished_at=datetime('now') WHERE id=?");
  async function runJob(id,custom=null){
   let progress=null,lastWrite=0,lastSignature='';
   function onProgress(p){
    progress=p;
    const now=Date.now();
-   const signature=[p.phase,p.sourcesDone,p.pagesDone,p.currentSource,p.errors].join('|');
+   const signature=[p.phase,p.sourcesDone,p.pagesDone,p.currentSource,p.currentQuery,p.queriesDone,p.googleStatus,p.found,p.errors].join('|');
    if(signature===lastSignature&&now-lastWrite<800)return;
    lastSignature=signature;lastWrite=now;
    updateProgress.run(p.pagesDone||0,p.found||0,p.errors||0,JSON.stringify(p),
@@ -66,14 +66,23 @@ function register(app){
     onPageResult:result=>research.recordUrl(db,result.url,result),
     onTopicError:(topicId,error)=>{if(topicId!=null)research.topicError(db,topicId,error);}
    });
+   if(!custom&&result.progress.queriesDone<plan.queries.length)
+    research.releaseUnusedTopics(db,plan.queries,result.progress.queriesDone);
    const importing={...result.progress,phase:'importing',currentSource:'A guardar no CRM',sourceUrl:'',lastErrors:result.errors.slice(-6)};
    onProgress(importing);
    const saved=importCandidates(result.candidates,{limit:100});
    const errors=result.errors.concat(saved.issues);
-   const completed={...result.progress,phase:'completed',currentSource:'',sourceUrl:'',
+   const status=saved.imported>0?'completed':(result.progress.googleStatus==='unavailable'&&!result.checked?'blocked':'no_new');
+   const message=status==='blocked'
+    ?'Pesquisa Google limitada e nenhuma página empresarial disponível para recolha.'
+    :status==='no_new'
+     ?'Foram consultadas fontes públicas, mas nenhum contacto novo passou os filtros.'
+     :'Foram importados novos contactos empresariais.';
+   const completed={...result.progress,phase:status,currentSource:'',sourceUrl:'',
+    resultMessage:message,
     found:result.candidates.length,imported:saved.imported,skipped:saved.skipped,skipReasons:saved.reasons,
     errors:errors.length,lastErrors:errors.slice(-6)};
-   finish.run(result.progress.pagesDone,result.candidates.length,saved.imported,saved.skipped,
+   finish.run(status,result.progress.pagesDone,result.candidates.length,saved.imported,saved.skipped,
     errors.length,JSON.stringify(errors).slice(0,22000),JSON.stringify(completed),id);
    console.log('[prospect-auto] pesquisa concluída:',{id,urls:result.sources,queries:result.progress.queriesDone,found:result.candidates.length,
     imported:saved.imported,skipped:saved.skipped,errors:errors.length});
