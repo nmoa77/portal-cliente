@@ -12,7 +12,7 @@ function setup(){
   "CREATE TABLE prospect_crm(user_id INTEGER PRIMARY KEY,sector TEXT,location TEXT,lead_status TEXT,"+
   "outreach_response TEXT,outreach_question TEXT,cta_click_count INTEGER,cta_first_clicked_at TEXT,"+
   "cta_last_clicked_at TEXT,cta_target_url TEXT,proposal_view_count INTEGER,email_open_count INTEGER,"+
-  "email_sent_at TEXT,resend_status TEXT);"+
+  "email_sent_at TEXT,resend_status TEXT,outreach_response_reason TEXT,updated_at TEXT);"+
   "CREATE TABLE landing_page_leads(user_id INTEGER);"+
   "CREATE TABLE deleted_prospects(email TEXT,company TEXT);"
  );
@@ -23,12 +23,12 @@ function setup(){
  const source=fs.readFileSync(path.join(__dirname,'prospect-cta-interest.js'),'utf8');
  const mod={exports:{}};
  vm.runInNewContext(source,{
-  module:mod,exports:mod.exports,console,
+  module:mod,exports:mod.exports,console,process:{env:{PORTAL_URL:'https://cliente.duit.pt'}},
   require:name=>{
    if(name==='node:crypto')return require('node:crypto');
    if(name==='./db')return db;
    if(name==='./auth')return {requireAdmin:(_req,_res,next)=>next&&next()};
-   if(name==='./email')return {deliver:async()=>{sends++;return {sent:true,status:'sent',id:'mock-send'}}};
+   if(name==='./email')return {T:require('./email').T,deliver:async()=>{sends++;return {sent:true,status:'sent',id:'mock-send'}}};
    throw Error('Dependency unexpected: '+name);
   }
  },{filename:'prospect-cta-interest.js'});
@@ -82,6 +82,12 @@ test('preview never sends emails and excludes unsubscribe recipients',async()=>{
   assert.equal(r.code,200);
   assert.equal(r.body.ready_count,1);
   assert.equal(r.body.blocked.length,1);
+  assert.match(r.body.example.html,/logo-proposta\.png/);
+  assert.match(r.body.example.html,/assinatura-email\.png/);
+  assert.match(r.body.example.html,/Oferta de adesão/);
+  assert.match(r.body.example.html,/84 €/);
+  assert.match(r.body.example.html,/Design\? We DUIT\./);
+  assert.match(r.body.example.html,/QUERO AVANÇAR COM A OFERTA/);
   assert.equal(x.sends,0);
  }finally{x.db.close();}
 });
