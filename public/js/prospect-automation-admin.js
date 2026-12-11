@@ -76,7 +76,8 @@
    return;
   }
   const stateLabels={running:'A pesquisar',completed:'Concluída',failed:'Falhou',interrupted:'Interrompida'};
-  state.textContent=(stateLabels[row.status]||row.status)+' · '+fmt(row.started_at);
+  const completedLabel=row.status==='completed'?(Number(row.imported||0)===0?'Concluída sem novos contactos':Number(row.error_count||0)>0?'Concluída com avisos':'Concluída'):(stateLabels[row.status]||row.status);
+  state.textContent=completedLabel+' · '+fmt(row.started_at);
   metrics.textContent='Encontrados: '+(row.candidates_found||0)+' · Importados: '+(row.imported||0)+' · Ignorados: '+(row.skipped||0)+' · Erros: '+(row.error_count||0);
   const reasons=p.skipReasons||{};
   const explanation=[
@@ -101,7 +102,7 @@
   const errors=Array.isArray(row.errors)?row.errors:[];
   const details=root.querySelector('[data-errors]'),list=root.querySelector('[data-error-list]');
   details.hidden=!errors.length;
-  root.querySelector('[data-error-count]').textContent=errors.length;
+  root.querySelector('[data-error-count]').textContent=row.error_count||errors.length;
   list.replaceChildren();
   for(const item of errors.slice(-12)){
    const li=document.createElement('li');
