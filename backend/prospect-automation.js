@@ -126,7 +126,7 @@ function register(app){
  app.get('/api/crm/prospect-automation',requireAdmin,(_req,res)=>{
   try{res.json(summary());}catch(e){res.status(500).json({error:'Falha ao consultar o histórico'});}
  });
- app.post('/api/crm/prospect-automation/run',requireAdmin,(_req,res)=>{
+ app.post('/api/crm/prospect-automation/run',requireAdmin,(req,res)=>{
   try{
    const hasInput=!!(req.body&&Object.prototype.hasOwnProperty.call(req.body,'input'));
    const custom=hasInput?parseCustomInput(req.body.input):null;
