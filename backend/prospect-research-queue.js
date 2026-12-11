@@ -22,8 +22,18 @@ function ensure(db){
   "last_attempt TEXT,error TEXT);"+
   "CREATE TABLE IF NOT EXISTS prospect_research_urls ("+
   "url TEXT PRIMARY KEY,attempts INTEGER NOT NULL DEFAULT 0,"+
-  "last_attempt TEXT,found INTEGER NOT NULL DEFAULT 0,last_error TEXT);"
+  "last_attempt TEXT,found INTEGER NOT NULL DEFAULT 0,last_error TEXT);"+
+  "CREATE TABLE IF NOT EXISTS prospect_research_migrations(key TEXT PRIMARY KEY, applied_at TEXT DEFAULT (datetime('now')));"
  );
+ // Após rever a validação, páginas que antes deram zero devem poder ser
+ // reavaliadas uma única vez. Não remove empresas, emails nem histórico de runs.
+ const resetKey='20261211_recheck_zero_after_email_validation_fix';
+ if(!db.prepare('SELECT key FROM prospect_research_migrations WHERE key=?').get(resetKey)){
+  db.transaction(()=>{
+   db.prepare('DELETE FROM prospect_research_urls WHERE COALESCE(found,0)=0').run();
+   db.prepare('INSERT INTO prospect_research_migrations(key) VALUES (?)').run(resetKey);
+  })();
+ }
  // Distribui regiões e setores de forma alternada, incluindo interior e litoral.
  const insert=db.prepare('INSERT OR IGNORE INTO prospect_research_topics(district,sector,query) VALUES (?,?,?)');
  db.transaction(()=>{
