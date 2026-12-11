@@ -33,6 +33,7 @@
    '.duit-auto-metrics{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;color:#48616b;font-size:12px;font-variant-numeric:tabular-nums}',
    '.duit-auto-metrics b{color:#1e3437}',
    '.duit-auto-result{font-size:12px;color:#41525c;margin-top:9px}',
+   '.duit-auto-rotation{font-size:12px;color:#186e71;margin-top:8px;line-height:1.55}.duit-auto-rotation strong{color:#183e41}',
    '.duit-auto-reasons{font-size:11px;color:#667785;margin-top:4px;line-height:1.55}',
    '.duit-auto-errors{margin-top:12px;border-top:1px solid #edf0f0;padding-top:10px}',
    '.duit-auto-errors summary{cursor:pointer;color:#a2562f;font-size:12px;font-weight:700}',
@@ -56,7 +57,7 @@
   const date=new Date(String(s).replace(' ','T')+'Z');
   return Number.isNaN(date.getTime())?String(s):date.toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'});
  }
- const phases={preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
+ const phases={searching:'A descobrir novas empresas por região e setor',search_done:'Nova pesquisa concluída',preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
  function elapsed(start){
   const seconds=Math.max(0,Math.floor((Date.now()-start)/1000));
   return Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s';
@@ -85,13 +86,27 @@
    ['existingWebsite','Site existente'],['previouslyDeleted','Apagado anteriormente'],['invalid','Dados incompletos']
   ].filter(pair=>Number(reasons[pair[0]]||0)>0).map(pair=>pair[1]+': '+reasons[pair[0]]);
   root.querySelector('[data-reasons]').textContent=explanation.length?'Contactos ignorados — '+explanation.join(' · '):'';
+  const rotation=root.querySelector('[data-rotation]');
+  if(p.queriesTotal>0){
+   const parts=[];
+   if(p.currentQuery)parts.push('Última pesquisa: '+p.currentQuery);
+   parts.push('Pesquisas por região/setor: '+(p.queriesDone||0)+'/'+p.queriesTotal);
+   parts.push('Novas páginas encontradas: '+(p.discoveredUrls||0));
+   parts.push('URLs já analisados anteriormente: '+(p.alreadyResearched||0));
+   rotation.textContent=parts.join(' · ');
+  }else if(data.rotation&&data.rotation.topicsTotal){
+   rotation.textContent='Rotação por '+data.rotation.topicsTotal+' combinações de região/setor disponível para novas pesquisas.';
+  }else rotation.textContent='';
   loader.hidden=!running;
   if(running){
-   const percent=p.sourcesTotal?Math.min(99,Math.floor(100*(p.sourcesDone||0)/p.sourcesTotal)):0;
+   const percent=(p.queriesTotal>0)
+    ? Math.min(99,Math.floor(20*(p.queriesDone||0)/p.queriesTotal+
+       80*(p.sourcesTotal?((p.sourcesDone||0)/p.sourcesTotal):0)))
+    : (p.sourcesTotal?Math.min(99,Math.floor(100*(p.sourcesDone||0)/p.sourcesTotal)):0);
    root.querySelector('[data-fill]').style.width=percent+'%';
-   root.querySelector('[data-percent]').textContent=percent+'% das fontes';
+   root.querySelector('[data-percent]').textContent=percent+'% da ronda';
    root.querySelector('[data-phase]').textContent=phases[p.phase]||'A pesquisar';
-   root.querySelector('[data-current]').textContent=p.currentSource||'A iniciar pesquisa…';
+   root.querySelector('[data-current]').textContent=(p.phase==='searching'?p.currentQuery:p.currentSource)||'A iniciar pesquisa…';
    root.querySelector('[data-pages]').textContent=(p.pagesDone||0)+' / '+(p.pagesTotal||0);
    root.querySelector('[data-sources]').textContent=(p.sourcesDone||0)+' / '+(p.sourcesTotal||0);
    root.querySelector('[data-found]').textContent=p.found||0;
@@ -129,7 +144,7 @@
    '<div class="duit-auto-top"><div><h3>Prospecção automática DUIT</h3>',
    '<p>Dias úteis às 09:00 · Hora de Lisboa · Até 100 empresas por execução</p>',
    '<div class="duit-auto-info"><span data-dot class="duit-auto-dot"></span><span data-state>A consultar estado…</span></div>',
-   '<div data-result class="duit-auto-result"></div><div class="duit-auto-reasons" data-reasons></div></div>',
+   '<div data-result class="duit-auto-result"></div><div class="duit-auto-rotation" data-rotation></div><div class="duit-auto-reasons" data-reasons></div></div>',
    '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
    '<button class="duit-auto-button" type="button" data-start>Pesquisar agora</button></div></div>',
    '<div class="duit-auto-loader" data-loader hidden role="status" aria-live="polite">',
