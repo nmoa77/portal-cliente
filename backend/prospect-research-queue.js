@@ -43,7 +43,7 @@ const normalizeUrl=url=>{try{
 function seenRecently(db,url,days=21){
  const key=normalizeUrl(url);if(!key)return true;
  const row=db.prepare("SELECT last_attempt FROM prospect_research_urls WHERE url=?").get(key);
- return !!row?.last_attempt&&(Date.now()-Date.parse(row.last_attempt+'Z'))<days*86400000;
+ return !!row?.last_attempt&&(Date.now()-Date.parse(row.last_attempt.replace(' ','T')+'Z'))<days*86400000;
 }
 function recordUrl(db,url,{found=0,error=''}={}){
  const key=normalizeUrl(url);if(!key)return;
@@ -60,14 +60,13 @@ function plan(db,{queries=9,seeds=3}={}){
  // Marcar já no início evita repetir temas se houver reinício do servidor.
  const mark=db.prepare("UPDATE prospect_research_topics SET used=used+1,last_attempt=datetime('now'),error=NULL WHERE id=?");
  db.transaction(()=>{for(const t of selected)mark.run(t.id);})();
- const items=getSources().filter(x=>!seenRecently(db,x.url,14)).slice(0,Math.max(0,Math.min(5,seeds)));
+ const items=getSources().filter(x=>!seenRecently(db,x.url,21)).slice(0,Math.max(0,Math.min(5,seeds)));
  return {queries:selected.map(x=>({...x})),sources:items,remaining:db.prepare('SELECT COUNT(*) c FROM prospect_research_topics WHERE used=(SELECT MIN(used) FROM prospect_research_topics)').get().c};
 }
 function topicError(db,id,error){
  db.prepare('UPDATE prospect_research_topics SET error=? WHERE id=?').run(String(error).slice(0,400),id);
 }
 function stats(db){
- ensure(db);
  const topics=db.prepare('SELECT COUNT(*) total,MIN(used) minUsed,MAX(used) maxUsed FROM prospect_research_topics').get();
  const recent=db.prepare("SELECT COUNT(*) c FROM prospect_research_urls WHERE last_attempt>=datetime('now','-21 days')").get().c;
  return {topicsTotal:topics.total,leastUsed:topics.minUsed,mostUsed:topics.maxUsed,urlsVisited21d:recent};
