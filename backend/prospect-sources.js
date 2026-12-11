@@ -2,6 +2,7 @@
 // Cada entrada é uma página pública de um diretório ou ficha empresarial.
 // URLs inválidos são registados como erros na pesquisa, nunca geram contactos inventados.
 const defaults=[
+ {name:'Associados M2UP',url:'https://m2up.pt/associados',sector:'Serviços profissionais e empresas locais',maxDetails:12},
  {name:'Associados ANEFA',url:'https://anefa.pt/associados/',sector:'Florestas, agricultura e ambiente',maxDetails:20},
  {name:'Empresas da Benedita',url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita, Leiria',follow:false,maxDetails:0},
  {name:'Diretório APCOR',url:'https://apcor.pt/pt/diretorio',sector:'Indústria da cortiça',maxDetails:16},
