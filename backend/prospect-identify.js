@@ -43,7 +43,7 @@ function mainlandLocation(raw,source){
  }
  // Códigos postais 1000–8999 pertencem a Portugal continental.
  // 9000+ é excluído; nunca inferir apenas a partir de uma listagem nacional.
- const postcode=s.match(/\\b([1-8]\\d{3})[- ](\\d{3})\\b/);
+ const postcode=s.match(/\b([1-8]\d{3})[- ](\d{3})\b/);
  if(postcode)return 'Portugal continental · '+postcode[1]+'-'+postcode[2];
  return '';
 }
