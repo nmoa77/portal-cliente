@@ -1,7 +1,7 @@
 /* DUIT — Prospeção Comercial */
 (() => {
   const PLANS={base:{label:'Base',price:150,offer:75,items:['2 publicações por semana','Design + copy','Planeamento mensal','Agendamento e publicação','Instagram + Facebook','Consultoria básica de perfil','Relatório mensal simples']},intermedio:{label:'Intermédio',price:200,offer:100,items:['3 publicações por semana','Até 6 stories por semana','Planeamento e gestão de destaques','Design + copy','Agendamento e publicação','Análise mensal com sugestões']},premium:{label:'Premium',price:280,offer:140,items:['4 a 5 publicações por semana','Stories de segunda a sexta — até 15/semana','Edição simples de reels','Criação de campanhas e promoções','Gestão de mensagens/comentários (a definir)','Análises quinzenais']}};
-  const STATUS={por_contactar:['Por contactar','muted'],contactado:['Contactado','accent'],respondeu:['Respondeu','warn'],interessado:['Interessado','ok'],proposta:['Proposta','accent'],sem_resposta:['Sem resposta','muted'],sem_interesse:['Sem interesse','err']};
+  const STATUS={por_contactar:['Por contactar','muted'],contactado:['Contactado','accent'],respondeu:['Respondeu','warn'],interessado:['Interessado','ok'],oferta_aceite:['Adesão aceite · por formalizar','ok'],proposta:['Proposta','accent'],sem_resposta:['Sem resposta','muted'],sem_interesse:['Sem interesse','err']};
   const PRIORITY={atacar:['🔥 Atacar','ok'],possivel:['🟡 Possível','warn'],nao_prioritario:['Não prioritário','muted']};
   let crmSectorContent=[];
   let crmProspects=[],crmLandingPages=[],crmEmailTemplates=[],crmFilter={q:'',status:'all',priority:'all',cta:'all'},crmSocialFilter='all',crmDateSort='desc',crmDateSortField='activity',autoSaveTimer=null,loadingForm=false;
