@@ -5,6 +5,7 @@ const {findLinks,fromProfile}=require('./prospect-detail');
 const {validateEmail}=require('./prospect-validator');
 const {fetchHtml:fetchPublicHtml,safeUrl}=require('./prospect-http');
 const {headingCards}=require('./prospect-directory');
+const {getMailtos}=require('./prospect-identify');
 const {companyLinks}=require('./prospect-directory-links');
 const {searchGoogle}=require('./prospect-web-discovery');
 
@@ -23,7 +24,7 @@ async function discover({
   phase:'preparing',currentSource:'',sourceUrl:'',currentQuery:'',
   region:'',sector:'',queriesDone:0,queriesTotal:topics.length,
   sourcesTotal:0,sourcesDone:0,pagesDone:0,pagesTotal:0,found:0,checked:0,rejected:0,
-  discoveredUrls:0,alreadyResearched:0,extracted:0,rejectedEmail:0,rejectedDuplicate:0,errors:0
+  discoveredUrls:0,alreadyResearched:0,extracted:0,rejectedEmail:0,rejectedDuplicate:0,sourceReports:[],errors:0
  };
  let stopped=false,googleErrors=0;
  function emit(phase,source){
@@ -107,9 +108,10 @@ async function discover({
  for(const source of sources){
   if(stopped)break;
   emit('fetching',source);
-  let pageFound=0,sourceError='';
+  let pageFound=0,sourceError='',pageEmails=0,pageCards=0;
   try{
    const page=await fetchHtml(source.url,fetcher,10000);
+   pageEmails=getMailtos(page.html).length;
    progress.pagesDone++;progress.checked++;
    emit('extracting',source);
    const fromMain=[
@@ -117,6 +119,7 @@ async function discover({
     ...identify(page.html,source),
     ...(source.follow===false?fromProfile(page.html,source,page.url):[])
    ];
+   pageCards=fromMain.length;
    const before=candidates.length;
    await collect(fromMain);
    pageFound=candidates.length-before;
@@ -152,6 +155,8 @@ async function discover({
    errors.push({source:source.url,error:sourceError});progress.pagesDone++;emit('error',source);
   }
   onPageResult({url:source.url,found:pageFound,error:sourceError});
+  progress.sourceReports.push({source:source.name||source.url,url:source.url,emailsOnPage:pageEmails,cardsExtracted:pageCards,accepted:pageFound,error:sourceError});
+  if(progress.sourceReports.length>30)progress.sourceReports.shift();
   progress.sourcesDone++;emit('source_done',source);
  }
  emit('finished');
