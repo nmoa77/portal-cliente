@@ -31,7 +31,7 @@ function getMailtos(html){
 }
 function isProfessionalEmail(email){
  const domain=String(email||'').split('@').pop().toLowerCase();
- return !!domain&&!/^(?:gmail\.com|hotmail\..+|outlook\..+|yahoo\..+|icloud\.com|sapo\.pt|live\..+|cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt|gov\.pt)$/i.test(domain);
+ return !!domain&&!/^(?:cm-[a-z0-9-]+\.pt|anefa\.pt|apcor\.pt|benedita\.pt|gov\.pt)$/i.test(domain);
 }
 function mainlandLocation(raw,source){
  const s=toText(raw);
