@@ -21,7 +21,7 @@ async function fetchHtml(url,fetcher,timeoutMs){
  });
  if(!response.ok)throw Error('HTTP '+response.status);
  const actual=safePublicUrl(response.url||target.href);
- if(actual.hostname!==target.hostname)throw Error('Redirecionamento para outro domínio');
+ if(actual.hostname.replace(/^www\./,'')!==target.hostname.replace(/^www\./,''))throw Error('Redirecionamento para outro domínio');
  const type=response.headers?.get?.('content-type')||'';
  if(type&&!/text\/html|application\/xhtml\+xml/i.test(type))throw Error('Conteúdo não HTML');
  const html=(await response.text()).slice(0,1800000);
