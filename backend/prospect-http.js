@@ -109,7 +109,7 @@ async function fetchHtml(url,{fetcher=globalThis.fetch,timeoutMs=12000,fallback=
  catch(e){
   const first=failure(e);
   // Não repetir HTTP 404/403/429; são respostas reais do servidor.
-  if(!fallback||/^HTTP (?:4\d\d|5\d\d)/.test(first)||/Formato não HTML|Redirecionamento externo|público/.test(first))
+  if(!fallback||/\bHTTP (?:4\d\d|5\d\d)\b/.test(first)||/Formato não HTML|Redirecionamento externo|público/.test(first))
    throw Error(first);
   try{return await ipv4Transport(safe.href,timeoutMs);}
   catch(other){throw Error('fetch: '+first+'; HTTPS IPv4: '+failure(other));}
