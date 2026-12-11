@@ -1,67 +1,158 @@
-/* DUIT — Controlo da prospeção automática, apenas no painel administrativo. */
+/* DUIT — Prospecção: execução manual, progresso real e diagnóstico por fonte. */
 (()=>{
  'use strict';
- const apiPath='/api/crm/prospect-automation';
- let loading=false,initialized=false;
- function addStyles(){
+ const endpoint='/api/crm/prospect-automation';
+ let loading=false,startedAt=0,lastWasRunning=false;
+ const safe=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ function styles(){
   if(document.getElementById('duit-auto-css'))return;
-  const css=document.createElement('style');css.id='duit-auto-css';
-  css.textContent='.duit-auto{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:#fff;padding:19px 22px;margin:0 0 18px;border-radius:16px;box-shadow:0 6px 25px rgba(0,0,0,.065)}.duit-auto h3{margin:0 0 6px;font-size:17px;color:#16282a}.duit-auto p{font-size:12px;color:#68747b;margin:0}.duit-auto-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.duit-auto-btn{background:#ffd200;color:#132326;border:0;border-radius:10px;font-weight:700;cursor:pointer;padding:12px 18px}.duit-auto-btn:disabled{opacity:.55;cursor:not-allowed}.duit-auto-toggle{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:#253537}.duit-auto-toggle input{accent-color:#16b3b1;width:17px;height:17px}.duit-auto-stats{margin-top:7px!important;color:#37484d!important}.duit-auto-note{font-size:11px!important;color:#77858a!important;margin-top:8px!important}@media(max-width:750px){.duit-auto{align-items:flex-start;flex-direction:column}}';
-  document.head.appendChild(css);
+  const st=document.createElement('style');st.id='duit-auto-css';
+  st.textContent=[
+   '.duit-auto{background:#fff;margin:0 0 18px;padding:20px 24px;border-radius:17px;box-shadow:0 6px 25px rgba(0,0,0,.065);font-family:inherit}',
+   '.duit-auto-top{display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}',
+   '.duit-auto h3{margin:0 0 5px;color:#192a30;font-size:17px;font-weight:750}',
+   '.duit-auto p{font-size:12px;color:#68747b;margin:4px 0;line-height:1.55}',
+   '.duit-auto-actions{display:flex;align-items:center;flex-wrap:wrap;gap:13px}',
+   '.duit-auto-button{background:#ffd200;color:#132326;border:0;border-radius:11px;font-weight:800;cursor:pointer;padding:12px 19px;font-family:inherit}',
+   '.duit-auto-button:disabled{opacity:.55;cursor:not-allowed}',
+   '.duit-auto-check{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:#253537}',
+   '.duit-auto-check input{width:17px;height:17px;accent-color:#16b3b1}',
+   '.duit-auto-info{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:8px;color:#45616a;font-size:12px}',
+   '.duit-auto-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#cbd5da}',
+   '.duit-auto-dot.busy{background:#16b3b1;box-shadow:0 0 0 4px rgba(22,179,177,.13)}',
+   '.duit-auto-loader{margin-top:18px;padding:18px;border-radius:13px;background:#f6faf9;border:1px solid #e6f0ee}',
+   '.duit-auto-loader[hidden],.duit-auto-errors[hidden]{display:none!important}',
+   '.duit-auto-loading-header{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}',
+   '.duit-auto-spin{display:inline-block;width:19px;height:19px;border:3px solid #d5efed;border-top-color:#16b3b1;border-radius:50%;animation:duit-auto-spin .75s linear infinite;flex-shrink:0}',
+   '@keyframes duit-auto-spin{to{transform:rotate(360deg)}}',
+   '.duit-auto-loading-label{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;color:#203b3e}',
+   '.duit-auto-pct{font-size:12px;font-weight:800;color:#187f7c}',
+   '.duit-auto-track{height:9px;overflow:hidden;border-radius:999px;background:#e4eeec;margin:13px 0 10px}',
+   '.duit-auto-fill{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#16b3b1,#ffd200);transition:width .5s ease}',
+   '.duit-auto-detail{font-size:12px;color:#49656a;overflow-wrap:anywhere}',
+   '.duit-auto-metrics{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;color:#48616b;font-size:12px;font-variant-numeric:tabular-nums}',
+   '.duit-auto-metrics b{color:#1e3437}',
+   '.duit-auto-result{font-size:12px;color:#41525c;margin-top:9px}',
+   '.duit-auto-errors{margin-top:12px;border-top:1px solid #edf0f0;padding-top:10px}',
+   '.duit-auto-errors summary{cursor:pointer;color:#a2562f;font-size:12px;font-weight:700}',
+   '.duit-auto-errors ul{padding:0 0 0 18px;margin:9px 0 0;display:grid;gap:6px}',
+   '.duit-auto-errors li{font-size:11px;color:#6b5350;overflow-wrap:anywhere;line-height:1.5}',
+   '.duit-auto-note{font-size:11px!important;color:#77858a!important;margin-top:9px!important}',
+   '@media(max-width:700px){.duit-auto{padding:16px}.duit-auto-top{align-items:flex-start}.duit-auto-actions{width:100%;justify-content:space-between}}',
+   '@media(prefers-reduced-motion:reduce){.duit-auto-spin{animation:none}.duit-auto-fill{transition:none}}'
+  ].join('');
+  document.head.appendChild(st);
  }
  async function request(url,method,body){
-  const res=await fetch(url,{method:method||'GET',credentials:'same-origin',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const res=await fetch(url,{method:method||'GET',credentials:'same-origin',cache:'no-store',
+   headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   let data;try{data=await res.json();}catch(_){data={};}
   if(!res.ok)throw Error(data.error||'Erro HTTP '+res.status);
   return data;
  }
- function fmt(value){
-  if(!value)return '—';
-  const date=new Date(value.replace(' ','T')+'Z');
-  return Number.isNaN(date.getTime())?value:date.toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'});
+ function fmt(s){
+  if(!s)return '—';
+  const date=new Date(String(s).replace(' ','T')+'Z');
+  return Number.isNaN(date.getTime())?String(s):date.toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'});
  }
- async function refresh(){
+ const phases={preparing:'A preparar fontes',fetching:'A abrir página',extracting:'A identificar empresas',validating:'A verificar emails profissionais',crawling:'A visitar fichas de empresas',source_done:'Fonte analisada',importing:'A importar para o CRM',finished:'A terminar',completed:'Concluída',failed:'Erro na pesquisa',error:'Erro nesta fonte'};
+ function elapsed(start){
+  const seconds=Math.max(0,Math.floor((Date.now()-start)/1000));
+  return Math.floor(seconds/60)+'m '+String(seconds%60).padStart(2,'0')+'s';
+ }
+ function render(data){
+  const root=document.getElementById('duit-prospect-auto');if(!root)return;
+  const row=(data.recent||[])[0]||null,p=row?.progress||{},running=!!data.running;
+  lastWasRunning=running;
+  root.querySelector('[data-enabled]').checked=!!data.enabled;
+  const btn=root.querySelector('[data-start]');btn.disabled=running;btn.textContent=running?'Pesquisa em curso…':'Pesquisar agora';
+  const state=root.querySelector('[data-state]'),metrics=root.querySelector('[data-result]'),loader=root.querySelector('[data-loader]');
+  const dot=root.querySelector('[data-dot]');
+  dot.classList.toggle('busy',running);
+  if(!row){
+   state.textContent='Ainda não há pesquisas registadas.';metrics.textContent='';
+   loader.hidden=true;root.querySelector('[data-errors]').hidden=true;
+   return;
+  }
+  const stateLabels={running:'A pesquisar',completed:'Concluída',failed:'Falhou',interrupted:'Interrompida'};
+  state.textContent=(stateLabels[row.status]||row.status)+' · '+fmt(row.started_at);
+  metrics.textContent='Encontrados: '+(row.candidates_found||0)+' · Importados: '+(row.imported||0)+' · Ignorados: '+(row.skipped||0)+' · Erros: '+(row.error_count||0);
+  loader.hidden=!running;
+  if(running){
+   const percent=p.sourcesTotal?Math.min(99,Math.floor(100*(p.sourcesDone||0)/p.sourcesTotal)):0;
+   root.querySelector('[data-fill]').style.width=percent+'%';
+   root.querySelector('[data-percent]').textContent=percent+'% das fontes';
+   root.querySelector('[data-phase]').textContent=phases[p.phase]||'A pesquisar';
+   root.querySelector('[data-current]').textContent=p.currentSource||'A iniciar pesquisa…';
+   root.querySelector('[data-pages]').textContent=(p.pagesDone||0)+' / '+(p.pagesTotal||0);
+   root.querySelector('[data-sources]').textContent=(p.sourcesDone||0)+' / '+(p.sourcesTotal||0);
+   root.querySelector('[data-found]').textContent=p.found||0;
+   const d=String(row.started_at||'').replace(' ','T')+'Z';
+   startedAt=new Date(d).getTime()||Date.now();
+   root.querySelector('[data-elapsed]').textContent=elapsed(startedAt);
+  }
+  const errors=Array.isArray(row.errors)?row.errors:[];
+  const details=root.querySelector('[data-errors]'),list=root.querySelector('[data-error-list]');
+  details.hidden=!errors.length;
+  root.querySelector('[data-error-count]').textContent=errors.length;
+  list.replaceChildren();
+  for(const item of errors.slice(-12)){
+   const li=document.createElement('li');
+   li.textContent=(item.source?item.source+' — ':'')+(item.error||'Erro desconhecido');
+   list.appendChild(li);
+  }
+ }
+ async function refresh(force){
   const root=document.getElementById('duit-prospect-auto');
   if(!root||loading)return;
-  loading=true;
-  const state=root.querySelector('[data-state]'), stats=root.querySelector('[data-stats]');
-  const start=root.querySelector('[data-start]'),enabled=root.querySelector('[data-enabled]');
-  try{
-   const data=await request(apiPath);
-   enabled.checked=!!data.enabled;
-   start.disabled=!!data.running;
-   start.textContent=data.running?'Pesquisa em curso…':'Pesquisar agora';
-   const last=(data.recent||[])[0];
-   const statusMap={running:'A pesquisar',completed:'Concluída',failed:'Erro',interrupted:'Interrompida'};
-   if(!last){state.textContent='Ainda sem execuções.';stats.textContent='';}
-   else{
-    state.textContent=(statusMap[last.status]||last.status)+' · '+fmt(last.started_at);
-    stats.textContent='Encontrados: '+last.candidates_found+' · Importados: '+last.imported+' · Ignorados: '+last.skipped+' · Erros: '+last.error_count;
-   }
-  }catch(e){state.textContent=e.message;stats.textContent='';start.disabled=false;}
+  const now=Date.now();if(!force&&!lastWasRunning&&now-lastFetch<14000)return;
+  loading=true;lastFetch=now;
+  try{render(await request(endpoint));}
+  catch(e){root.querySelector('[data-state]').textContent='Não foi possível consultar a pesquisa: '+e.message;}
   finally{loading=false;}
  }
+ let lastFetch=0;
  function mount(){
   const main=document.getElementById('main'),kpis=main?.querySelector('.crm-kpis');
   if(!kpis||main.querySelector('#duit-prospect-auto'))return;
-  addStyles();
+  styles();
   const el=document.createElement('section');el.id='duit-prospect-auto';el.className='duit-auto';
-  el.innerHTML='<div><h3>Prospecção automática DUIT</h3><p>Dias úteis às 09:00 · Hora de Lisboa · Até 100 empresas por execução</p><p class="duit-auto-stats" data-state>A consultar estado…</p><p class="duit-auto-stats" data-stats></p><p class="duit-auto-note">Fontes públicas verificadas. Não envia emails automaticamente.</p></div><div class="duit-auto-actions"><label class="duit-auto-toggle"><input data-enabled type="checkbox" checked> Ativa</label><button class="duit-auto-btn" type="button" data-start>Pesquisar agora</button></div>';
+  el.innerHTML=[
+   '<div class="duit-auto-top"><div><h3>Prospecção automática DUIT</h3>',
+   '<p>Dias úteis às 09:00 · Hora de Lisboa · Até 100 empresas por execução</p>',
+   '<div class="duit-auto-info"><span data-dot class="duit-auto-dot"></span><span data-state>A consultar estado…</span></div>',
+   '<div data-result class="duit-auto-result"></div></div>',
+   '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
+   '<button class="duit-auto-button" type="button" data-start>Pesquisar agora</button></div></div>',
+   '<div class="duit-auto-loader" data-loader hidden role="status" aria-live="polite">',
+   '<div class="duit-auto-loading-header"><div class="duit-auto-loading-label"><span class="duit-auto-spin" aria-hidden="true"></span>',
+   '<span data-phase>A preparar pesquisa…</span></div><span class="duit-auto-pct" data-percent>0% das fontes</span></div>',
+   '<div class="duit-auto-track" role="progressbar" aria-label="Progresso das fontes"><div class="duit-auto-fill" data-fill></div></div>',
+   '<div class="duit-auto-detail">A analisar: <strong data-current>—</strong></div>',
+   '<div class="duit-auto-metrics"><span>Fontes: <b data-sources>0 / 0</b></span>',
+   '<span>Páginas: <b data-pages>0 / 0</b></span><span>Contactos válidos: <b data-found>0</b></span>',
+   '<span>Tempo: <b data-elapsed>0m 00s</b></span></div></div>',
+   '<details class="duit-auto-errors" data-errors hidden><summary>Ver erros da última pesquisa (<span data-error-count>0</span>)</summary>',
+   '<ul data-error-list></ul></details>',
+   '<p class="duit-auto-note">Fontes públicas. Os contactos são validados antes da importação. Não envia emails automaticamente.</p>'
+  ].join('');
   kpis.parentNode.insertBefore(el,kpis);
   el.querySelector('[data-start]').addEventListener('click',async()=>{
    const btn=el.querySelector('[data-start]');btn.disabled=true;btn.textContent='A iniciar…';
-   try{await request(apiPath+'/run','POST');await refresh();}catch(e){el.querySelector('[data-state]').textContent=e.message;btn.disabled=false;btn.textContent='Pesquisar agora';}
+   try{await request(endpoint+'/run','POST');lastWasRunning=true;lastFetch=0;await refresh(true);}
+   catch(e){el.querySelector('[data-state]').textContent=e.message;btn.disabled=false;btn.textContent='Pesquisar agora';}
   });
   el.querySelector('[data-enabled]').addEventListener('change',async ev=>{
    const check=ev.target;check.disabled=true;
-   try{await request(apiPath+'/settings','POST',{enabled:check.checked});}catch(e){el.querySelector('[data-state]').textContent=e.message;}
-   finally{check.disabled=false;await refresh();}
+   try{await request(endpoint+'/settings','POST',{enabled:check.checked});}
+   catch(e){el.querySelector('[data-state]').textContent=e.message;}
+   finally{check.disabled=false;lastFetch=0;await refresh(true);}
   });
-  refresh();
+  refresh(true);
  }
- const observer=new MutationObserver(()=>{mount();});
+ const observer=new MutationObserver(mount);
  if(document.body)observer.observe(document.body,{childList:true,subtree:true});
  else document.addEventListener('DOMContentLoaded',()=>observer.observe(document.body,{childList:true,subtree:true}),{once:true});
- setInterval(()=>{if(document.getElementById('duit-prospect-auto'))refresh();},15000);
+ setInterval(()=>{if(document.getElementById('duit-prospect-auto'))refresh(false);},2000);
  mount();
 })();
