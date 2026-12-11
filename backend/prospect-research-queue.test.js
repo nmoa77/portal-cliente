@@ -19,6 +19,14 @@ test('consecutive rounds rotate through new districts, sectors and sources',()=>
   assert.equal(research.stats(db).topicsTotal,288);
  }finally{db.close();}
 });
+test('automatic research is not silently capped at five public sources',()=>{
+ const db=new Database(':memory:');
+ try{
+  research.ensure(db);
+  const plan=research.plan(db,{queries:2,seeds:15});
+  assert.equal(plan.sources.length,15);
+ }finally{db.close();}
+});
 test('recently visited source URLs are not selected again',()=>{
  const db=new Database(':memory:');
  try{
