@@ -1,36 +1,50 @@
 'use strict';
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {parseRSS,searchBing}=require('./prospect-web-discovery');
+const {parseGoogleHTML,searchGoogle,googleTarget}=require('./prospect-web-discovery');
 
-const rss='<?xml version="1.0"?><rss version="2.0"><channel>'+
- '<item><title><![CDATA[Centro de Estudos Alfa - Leiria]]></title><link>https://alfa-estudos.pt/contactos</link></item>'+
- '<item><title>Social</title><link>https://www.facebook.com/centroalfa</link></item>'+
- '<item><title>Centro de Estudos Alfa duplicado</title><link>https://alfa-estudos.pt/contactos</link></item>'+
- '<item><title>Construção Delta</title><link>https://construcaodelta.com/empresa</link></item>'+
- '</channel></rss>';
-test('RSS discovery keeps unique company pages and excludes social networks',()=>{
- const rows=parseRSS(rss);
+const googleHTML='<html><body>'+
+ '<div class="MjjYud"><a href="https://alfa-estudos.pt/contactos"><h3>Centro de Estudos Alfa</h3></a></div>'+
+ '<div class="MjjYud"><a href="/url?q=https%3A%2F%2Fconstrucaodelta.com%2Fempresa&amp;sa=U"><h3>Construção Delta</h3></a></div>'+
+ '<div><a href="https://www.facebook.com/centroalfa"><h3>Facebook</h3></a></div>'+
+ '<div><a href="https://alfa-estudos.pt/contactos"><h3>Duplicado</h3></a></div>'+
+ '<div><a href="/search?q=teste">Outra pesquisa</a></div>'+
+ '</body></html>';
+
+test('Google: só resultados orgânicos únicos e externos',()=>{
+ const rows=parseGoogleHTML(googleHTML);
  assert.deepEqual(rows.map(x=>x.url),[
-  'https://alfa-estudos.pt/contactos','https://construcaodelta.com/empresa'
+  'https://alfa-estudos.pt/contactos',
+  'https://construcaodelta.com/empresa'
  ]);
+ assert.ok(rows.every(x=>typeof x.title==='string'&&!x.email));
 });
-test('search query is sent to free RSS endpoint and leads remain unverified',async()=>{
+test('Google: resolve links de redirecionamento sem abrir o redirecionador',()=>{
+ assert.equal(googleTarget('/url?q=https%3A%2F%2Fempresa.pt%2Fcontactos&amp;sa=U'),'https://empresa.pt/contactos');
+ assert.equal(googleTarget('https://www.google.com/search?q=empresa'),'');
+ assert.equal(googleTarget('https://127.0.0.1/admin'),'');
+});
+test('Pesquisa Google utiliza apenas google.com e nunca Bing',async()=>{
+ const requested=[];
  const fetcher=async url=>{
-  assert.match(url,/^https:\/\/www\.bing\.com\/search\?format=rss/);
-  assert.match(url,/q=centro%20de%20estudos%20Leiria/);
-  return {ok:true,status:200,text:async()=>rss};
+  requested.push(url);
+  return {ok:true,status:200,headers:{get:()=> 'text/html'},text:async()=>googleHTML};
  };
- const rows=await searchBing('centro de estudos Leiria',{fetcher,limit:8});
+ const rows=await searchGoogle('imobiliária Vila Real empresa email contactos Portugal',{fetcher,limit:8});
  assert.equal(rows.length,2);
- assert.ok(!rows[0].email);
+ assert.equal(requested.length,1);
+ assert.match(requested[0],/^https:\/\/www\.google\.com\/search\?/);
+ assert.match(requested[0],/q=imobili%C3%A1ria%20Vila%20Real/);
+ assert.equal(requested.some(url=>/bing/i.test(url)),false);
 });
-test('Bing HTML alternative extracts only organic external websites',()=>{
- const html='<ol><li class="b_algo"><h2><a href="https://clinicaalfa.pt/contactos">Clínica Alfa</a></h2></li>'+
- '<li class="b_algo"><h2><a href="https://www.facebook.com/clinicaalfa">Facebook</a></h2></li></ol>';
- const {parseBingHTML}=require('./prospect-web-discovery');
- assert.deepEqual(parseBingHTML(html).map(x=>x.url),['https://clinicaalfa.pt/contactos']);
-});
-test('HTML pages masquerading as RSS do not become leads',()=>{
- assert.throws(()=>parseRSS('<html><title>Captcha</title></html>'),/RSS sem resultados/);
+test('Google com consentimento/robot não ativa motor alternativo',async()=>{
+ const requested=[];
+ const fetcher=async url=>{
+  requested.push(url);
+  return {ok:true,status:200,headers:{get:()=> 'text/html'},
+   text:async()=>'<html><body>Before you continue to Google</body></html>'};
+ };
+ await assert.rejects(searchGoogle('construção Braga',{fetcher}),/Google exige consentimento/);
+ assert.equal(requested.length,1);
+ assert.match(requested[0],/^https:\/\/www\.google\.com/);
 });
