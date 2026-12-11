@@ -33,6 +33,7 @@
    '.duit-auto-metrics{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px;color:#48616b;font-size:12px;font-variant-numeric:tabular-nums}',
    '.duit-auto-metrics b{color:#1e3437}',
    '.duit-auto-result{font-size:12px;color:#41525c;margin-top:9px}',
+   '.duit-auto-reasons{font-size:11px;color:#667785;margin-top:4px;line-height:1.55}',
    '.duit-auto-errors{margin-top:12px;border-top:1px solid #edf0f0;padding-top:10px}',
    '.duit-auto-errors summary{cursor:pointer;color:#a2562f;font-size:12px;font-weight:700}',
    '.duit-auto-errors ul{padding:0 0 0 18px;margin:9px 0 0;display:grid;gap:6px}',
@@ -77,6 +78,12 @@
   const stateLabels={running:'A pesquisar',completed:'Concluída',failed:'Falhou',interrupted:'Interrompida'};
   state.textContent=(stateLabels[row.status]||row.status)+' · '+fmt(row.started_at);
   metrics.textContent='Encontrados: '+(row.candidates_found||0)+' · Importados: '+(row.imported||0)+' · Ignorados: '+(row.skipped||0)+' · Erros: '+(row.error_count||0);
+  const reasons=p.skipReasons||{};
+  const explanation=[
+   ['existingEmail','Email existente'],['existingCompany','Empresa existente'],
+   ['existingWebsite','Site existente'],['previouslyDeleted','Apagado anteriormente'],['invalid','Dados incompletos']
+  ].filter(pair=>Number(reasons[pair[0]]||0)>0).map(pair=>pair[1]+': '+reasons[pair[0]]);
+  root.querySelector('[data-reasons]').textContent=explanation.length?'Contactos ignorados — '+explanation.join(' · '):'';
   loader.hidden=!running;
   if(running){
    const percent=p.sourcesTotal?Math.min(99,Math.floor(100*(p.sourcesDone||0)/p.sourcesTotal)):0;
@@ -121,7 +128,7 @@
    '<div class="duit-auto-top"><div><h3>Prospecção automática DUIT</h3>',
    '<p>Dias úteis às 09:00 · Hora de Lisboa · Até 100 empresas por execução</p>',
    '<div class="duit-auto-info"><span data-dot class="duit-auto-dot"></span><span data-state>A consultar estado…</span></div>',
-   '<div data-result class="duit-auto-result"></div></div>',
+   '<div data-result class="duit-auto-result"></div><div class="duit-auto-reasons" data-reasons></div></div>',
    '<div class="duit-auto-actions"><label class="duit-auto-check"><input data-enabled type="checkbox" checked> ATIVA</label>',
    '<button class="duit-auto-button" type="button" data-start>Pesquisar agora</button></div></div>',
    '<div class="duit-auto-loader" data-loader hidden role="status" aria-live="polite">',
