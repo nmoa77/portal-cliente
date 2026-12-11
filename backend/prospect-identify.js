@@ -2,7 +2,7 @@
 // Extração conservadora: nome, email e localização têm de aparecer na mesma ficha.
 const districts=['Aveiro','Beja','Braga','Bragança','Castelo Branco','Coimbra','Évora','Faro','Guarda','Leiria','Lisboa','Portalegre','Porto','Santarém','Setúbal','Viana do Castelo','Vila Real','Viseu'];
 const towns=['Benedita','Mafra','Ericeira','Sintra','Torres Vedras','Alenquer','Odivelas','Loures','Oeiras','Cascais','Amadora','Barreiro','Almada','Seixal','Montijo','Moita','Palmela','Sesimbra','Olhão','Loulé','Portimão','Albufeira','Lagos','Tavira','Silves','Chaves','Amarante','Guimarães','Barcelos','Matosinhos','Maia','Trofa','Valongo','Póvoa de Varzim','Santo Tirso','Santa Maria da Feira','Ovar','Águeda','Ílhavo','Estarreja','Pombal','Marinha Grande','Alcobaça','Caldas da Rainha','Peniche','Nazaré','Tomar','Abrantes','Entroncamento','Ourém','Fátima','Rio Maior','Benavente','Cartaxo','Coruche','Montemor-o-Novo','Elvas','Estremoz','Reguengos de Monsaraz','Serpa','Moura','Sines','Santiago do Cacém','Grândola','Alcácer do Sal','Fundão','Covilhã','Belmonte','Seia','Gouveia','Mangualde','Lamego','Tondela','Oliveira do Hospital','Figueira da Foz'];
-const islands=/\b(?:madeira|funchal|porto santo|a[çc]ores|ponta delgada|angra do hero[íi]smo|ilha terceira|ilha do pico|faial|s[ãa]o miguel|santa maria|s[ãa]o jorge|graciosa|flores|corvo)\b/i;
+const islands=/\b(?:madeira|funchal|porto santo|a[çc]ores|ponta delgada|angra do hero[íi]smo|ilha (?:terceira|das? flores|do pico|do faial|de s[ãa]o miguel|de santa maria|de s[ãa]o jorge|graciosa|do corvo))\b/i;
 const escRe=s=>s.replace(/[.*+?^$()|[\]{}]/g,'\\$&');
 function decode(s){
  return String(s||'').replace(/&(?:amp|nbsp|quot|apos|lt|gt|#39|#(\d+)|#x([0-9a-f]+));/gi,(m,d,h)=>{
