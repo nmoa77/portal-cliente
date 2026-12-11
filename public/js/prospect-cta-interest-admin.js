@@ -93,7 +93,8 @@
     p.eligible?'Apto para revisão':safe(p.blocked_reason))+'</div></td>'+
    '<td><div class="ci-muted">'+(p.last_followup_at?'Enviado '+fmt(p.last_followup_at):'Sem seguimento')+'</div><div class="ci-muted">'+(p.next_contact_at?'Próxima: '+safe(p.next_contact_at):'')+'</div></td>'+
    '<td><button class="ci-btn secondary" type="button" data-edit="'+p.id+'">Gerir</button>'+
-   (p.converted_to_lead?' <button class="ci-btn ghost" type="button" data-go-leads>Ver Lead</button>':'')+'</td>'+
+   (p.converted_to_lead?' <button class="ci-btn ghost" type="button" data-go-leads>Ver Lead</button>':
+    p.eligible?' <button class="ci-btn ghost" type="button" data-register-reply="'+p.id+'">Registar resposta</button>':'')+'</td>'+
    '</tr>').join(''):'<tr><td colspan="7" style="text-align:center;padding:30px;color:#8b989a">Não há contactos com estes filtros.</td></tr>';
  }
  function repaintList(){
@@ -167,6 +168,7 @@
     preview=null;root().querySelector('[data-send-btn]').disabled=true;repaintList();
    }else if(b.matches('[data-clear]')){selected.clear();preview=null;root().querySelector('[data-send-btn]').disabled=true;repaintList();}
    else if(b.matches('[data-edit]'))edit(Number(b.dataset.edit));
+   else if(b.matches('[data-register-reply]'))registerReply(Number(b.dataset.registerReply));
    else if(b.matches('[data-go-leads]')&&typeof window.go==='function')window.go('leads');
    else if(b.matches('[data-save-draft]'))await saveDraft();
    else if(b.matches('[data-preview-btn]'))await validate();
@@ -182,6 +184,50 @@
    selected=new Set([...selected].filter(id=>data.rows.some(x=>x.id===id&&x.eligible)));
    render(target);
   }catch(e){if(root())setMessage(e.message,true);else target.innerHTML='<div class="empty">Erro: '+safe(e.message)+'</div>';}
+ }
+ function registerReply(id){
+  const p=byId(id);if(!p||p.converted_to_lead)return;
+  const mask=document.createElement('div');mask.className='ci-dialog';
+  mask.innerHTML='<div class="ci-dialog-inner" role="dialog" aria-modal="true" aria-label="Registar resposta recebida">'+
+   '<h3>Registar resposta · '+safe(p.company||p.name)+'</h3>'+
+   '<p style="font-size:12px;color:#637a80;line-height:1.55">Use apenas depois de receber uma resposta real por email ou telefone. O clique anterior na LP não é suficiente.</p>'+
+   '<label class="ci-label">Área solicitada</label>'+
+   '<select class="ci-select" data-reply-service style="width:100%">'+
+   '<option value="Design">Identidade visual / Design</option>'+
+   '<option value="Materiais gráficos">Materiais gráficos</option>'+
+   '<option value="Redes sociais">Redes sociais</option>'+
+   '<option value="Website">Website / Landing Page</option>'+
+   '<option value="Outra necessidade">Outro assunto</option></select>'+
+   '<label class="ci-label">Resposta efetivamente recebida</label>'+
+   '<textarea class="ci-textarea" data-reply-text maxlength="1600" placeholder="Registe o que a empresa respondeu…"></textarea>'+
+   '<label class="ci-agree"><input type="checkbox" class="ci-check" data-reply-confirm>'+
+   'Confirmo que a empresa respondeu ou pediu contacto; não estou a converter apenas por ter clicado.</label>'+
+   '<div class="ci-message" data-reply-status role="status"></div>'+
+   '<div class="ci-dialog-actions"><button class="ci-btn ghost" type="button" data-cancel>Cancelar</button>'+
+   '<button class="ci-btn" type="button" data-confirm-reply>Registar como Lead</button></div></div>';
+  document.body.appendChild(mask);
+  const close=()=>mask.remove();
+  mask.addEventListener('click',async ev=>{
+   if(ev.target===mask||ev.target.closest('[data-cancel]'))return close();
+   if(!ev.target.closest('[data-confirm-reply]'))return;
+   const reply=mask.querySelector('[data-reply-text]').value.trim();
+   const confirmed=mask.querySelector('[data-reply-confirm]').checked;
+   if(reply.length<10||!confirmed){
+    mask.querySelector('[data-reply-status]').textContent='Registe a resposta recebida e confirme o contacto real.';
+    return;
+   }
+   const btn=mask.querySelector('[data-confirm-reply]');btn.disabled=true;btn.textContent='A registar…';
+   try{
+    await apiReq('/api/crm/cta-interest/'+id+'/register-reply','POST',{
+     service:mask.querySelector('[data-reply-service]').value,reply,real_reply_confirmed:true
+    });
+    close();await refresh();
+    setMessage('Resposta registada. Este contacto já está na área Leads.');
+   }catch(err){
+    mask.querySelector('[data-reply-status]').textContent=err.message;
+    btn.disabled=false;btn.textContent='Registar como Lead';
+   }
+  });
  }
  function edit(id){
   const p=byId(id);if(!p)return;
