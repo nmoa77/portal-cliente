@@ -1070,6 +1070,8 @@ capturedApp.delete('/api/crm/prospects/:id', requireAdmin, (req, res) => {
 
 require('./unsubscribe-actions')(capturedApp);
 require('./crm-optout-actions')(capturedApp, requireAdmin);
+// Lista comercial própria para contactos que abriram o CTA; envio só após aprovação.
+require('./prospect-cta-interest')(capturedApp);
 require('./social-prospect-actions')(capturedApp, requireAdmin);
 require('./leads-actions')(capturedApp);
 require('./site-actions')(capturedApp);
