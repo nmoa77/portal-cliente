@@ -86,6 +86,7 @@ module.exports=function(app){
              COALESCE(ls.status,'novo') lead_state,ls.read_at,
              (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
              CASE WHEN ll.id IS NOT NULL THEN 'formulario'
+                  WHEN c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%' THEN 'resposta_cta'
                   WHEN EXISTS (SELECT 1 FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL) THEN 'pedido_cta'
                   WHEN COALESCE(c.outreach_question,'')<>'' THEN 'mensagem'
                   WHEN COALESCE(c.outreach_response,'')<>'' THEN 'resposta'
@@ -105,6 +106,7 @@ module.exports=function(app){
       LEFT JOIN crm_lead_state ls ON ls.user_id=u.id
       WHERE (
         ll.id IS NOT NULL
+        OR (u.role='client' AND u.is_prospect=1 AND c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%')
         OR (
           u.role='client' AND u.is_prospect=1
           AND (COALESCE(c.outreach_question,'')<>'' OR COALESCE(c.outreach_response,'')<>'')
