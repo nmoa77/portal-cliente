@@ -3,7 +3,7 @@
 // URLs inválidos são registados como erros na pesquisa, nunca geram contactos inventados.
 const defaults=[
  {name:'Associados ANEFA',url:'https://anefa.pt/associados/',sector:'Florestas, agricultura e ambiente',maxDetails:20},
- {name:'Empresas da Benedita',url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita, Leiria',maxDetails:28},
+ {name:'Empresas da Benedita',url:'https://benedita.pt/diretorio/',sector:'Comércio e serviços',location:'Benedita, Leiria',follow:false,maxDetails:0},
  {name:'Diretório APCOR',url:'https://apcor.pt/pt/diretorio',sector:'Indústria da cortiça',maxDetails:16},
  {name:'Produtores de Tabuaço',url:'https://www.cm-tabuaco.pt/turismo/experimentar/enoturismo/produtores-vitivinicolas',sector:'Vitivinicultura',location:'Tabuaço, Viseu',maxDetails:22},
  {name:'Enoturismo Tabuaço',url:'https://www.cm-tabuaco.pt/turismo/experimentar/enoturismo',sector:'Turismo e vinhos',location:'Tabuaço, Viseu',maxDetails:28},
