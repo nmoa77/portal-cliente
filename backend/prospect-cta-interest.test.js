@@ -36,6 +36,7 @@ function setup(){
  mod.exports({
   get:(route,...callbacks)=>{handlers['GET '+route]=callbacks.at(-1)},
   post:(route,...callbacks)=>{handlers['POST '+route]=callbacks.at(-1)},
+  put:(route,...callbacks)=>{handlers['PUT '+route]=callbacks.at(-1)},
   patch:(route,...callbacks)=>{handlers['PATCH '+route]=callbacks.at(-1)}
  });
  db.prepare("INSERT INTO email_unsubscribes(email) VALUES ('geral@b.pt')").run();
@@ -56,6 +57,19 @@ test('CTA segment counts unique clicked prospects without treating clickers as c
   assert.equal(result.body.eligible,1);
   assert.equal(result.body.excluded,1);
   assert.match(result.body.rows.find(r=>r.id===2).blocked_reason,/Cancelou/);
+ }finally{x.db.close();}
+});
+test('email draft can be saved without sending any messages',async()=>{
+ const x=setup();
+ try{
+  const result=await x.call('PUT','/api/crm/cta-interest/draft',{
+   subject:'Comunicação da {empresa}',
+   body:'Olá, sou o Nuno da DUIT. Gostaria de partilhar algumas ideias sobre como podemos melhorar a comunicação da {empresa}.'
+  });
+  assert.equal(result.code,200);
+  const loaded=await x.call('GET','/api/crm/cta-interest');
+  assert.match(loaded.body.draft.subject,/Comunicação/);
+  assert.equal(x.sends,0);
  }finally{x.db.close();}
 });
 test('preview never sends emails and excludes unsubscribe recipients',async()=>{
