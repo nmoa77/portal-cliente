@@ -23,7 +23,7 @@ async function discover({
   phase:'preparing',currentSource:'',sourceUrl:'',currentQuery:'',
   region:'',sector:'',queriesDone:0,queriesTotal:topics.length,
   sourcesTotal:0,sourcesDone:0,pagesDone:0,pagesTotal:0,found:0,checked:0,rejected:0,
-  discoveredUrls:0,alreadyResearched:0,errors:0
+  discoveredUrls:0,alreadyResearched:0,extracted:0,rejectedEmail:0,rejectedDuplicate:0,errors:0
  };
  let stopped=false,googleErrors=0;
  function emit(phase,source){
@@ -48,16 +48,17 @@ async function discover({
   progress.pagesTotal++;
  }
  async function collect(entries){
+  progress.extracted+=(entries||[]).length;
   for(const entry of entries){
    if(candidates.length>=max){stopped=true;break;}
    const email=String(entry.email||'').trim().toLowerCase();
    const company=String(entry.company||'').trim().toLocaleLowerCase('pt-PT');
    const website=String(entry.website||'').toLowerCase().replace(/\/+$/,'');
    if(!email||!company||seenEmail.has(email)||seenCompany.has(company)||(website&&seenWebsite.has(website))){
-    progress.rejected++;continue;
+    progress.rejected++;progress.rejectedDuplicate++;continue;
    }
    emit('validating');
-   if(!await validateEmail(email)){progress.rejected++;continue;}
+   if(!await validateEmail(email)){progress.rejected++;progress.rejectedEmail++;continue;}
    seenEmail.add(email);seenCompany.add(company);
    if(website)seenWebsite.add(website);
    candidates.push(entry);
