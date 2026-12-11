@@ -29,3 +29,11 @@ test('rejects ambiguous cards and deduplicates one email',()=>{
  const one='<li><h3>Empresa Única</h3><a href="mailto:geral@empresa.pt">Email</a></li>';
  assert.equal(identify(one+one,source).length,1);
 });
+
+test('mainland postal codes are valid even with street names such as Flores or Santa Maria',()=>{
+ const {mainlandLocation}=require('./prospect-identify');
+ assert.match(mainlandLocation('Travessa das Flores 2500-123',{}),/2500-123/);
+ assert.match(mainlandLocation('Rua de Santa Maria 2900-100',{}),/2900-100/);
+ assert.equal(mainlandLocation('Funchal, Madeira 9000-020',{}),'');
+ assert.equal(mainlandLocation('Ilha das Flores 9970-000',{}),'');
+});
