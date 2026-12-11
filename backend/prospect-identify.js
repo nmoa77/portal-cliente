@@ -41,6 +41,10 @@ function mainlandLocation(raw,source){
  for(const name of [...districts,...towns].sort((a,b)=>b.length-a.length)){
   if(new RegExp('(^|[^\\p{L}])'+escRe(name)+'(?=$|[^\\p{L}])','iu').test(s))return name;
  }
+ // Códigos postais 1000–8999 pertencem a Portugal continental.
+ // 9000+ é excluído; nunca inferir apenas a partir de uma listagem nacional.
+ const postcode=s.match(/\\b([1-8]\\d{3})[- ](\\d{3})\\b/);
+ if(postcode)return 'Portugal continental · '+postcode[1]+'-'+postcode[2];
  return '';
 }
 function getCompany(block,email){
