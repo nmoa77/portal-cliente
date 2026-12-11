@@ -5,7 +5,7 @@ const {findLinks,fromProfile}=require('./prospect-detail');
 const {validateEmail}=require('./prospect-validator');
 const {fetchHtml:fetchPublicHtml,safeUrl}=require('./prospect-http');
 const {headingCards}=require('./prospect-directory');
-const {searchBing}=require('./prospect-web-discovery');
+const {searchGoogle}=require('./prospect-web-discovery');
 
 async function fetchHtml(url,fetcher,timeoutMs){return fetchPublicHtml(url,{fetcher,timeoutMs});}
 async function discover({
@@ -73,7 +73,7 @@ async function discover({
   progress.currentSource='Pesquisa pública por setor e distrito';progress.sourceUrl='';
   emit('searching');
   try{
-   const results=await searchBing(topic.query,{fetcher,limit:6,timeoutMs:10000});
+   const results=await searchGoogle(topic.query,{fetcher,limit:6,timeoutMs:12000});
    for(const hit of results){
     if(progress.discoveredUrls>=60)break;
     try{
@@ -86,7 +86,7 @@ async function discover({
      if(sources.length>before)progress.discoveredUrls++;
     }catch(_){}
    }
-   if(!results.length)onTopicError(topic.id,'RSS sem links públicos válidos');
+   if(!results.length)onTopicError(topic.id,'Google sem links públicos válidos');
   }catch(e){
    const msg=String(e.message||e).slice(0,320);
    errors.push({source:'Pesquisa: '+topic.query,error:msg});
