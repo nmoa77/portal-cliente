@@ -55,8 +55,7 @@ test('a rota POST de prospeção usa o pedido recebido e inicia sem erro',async(
  assert.equal(responses[0].code,202);
  assert.equal(responses[0].data.status,'running');
  // Deixar o job assíncrono terminar antes de tentar nova execução.
- await Promise.resolve();
- await Promise.resolve();
+ await new Promise(resolve=>setImmediate(resolve));
  route({body:{input:'imobiliárias em Vila Real'}},response);
  assert.equal(responses[1].code,202);
  assert.equal(responses[1].data.custom,'imobiliárias em Vila Real');
