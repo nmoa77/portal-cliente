@@ -87,13 +87,13 @@ module.exports=function(app){
              (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
              CASE WHEN ll.id IS NOT NULL THEN 'formulario'
                   WHEN c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%' THEN 'resposta_cta'
-                  WHEN EXISTS (SELECT 1 FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL) THEN 'pedido_cta'
+                  WHEN EXISTS (SELECT 1 FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL AND COALESCE(f.conversion_service,'')<>'duit_design_offer') THEN 'pedido_cta'
                   WHEN COALESCE(c.outreach_question,'')<>'' THEN 'mensagem'
                   WHEN COALESCE(c.outreach_response,'')<>'' THEN 'resposta'
                   ELSE 'contacto' END lead_type
       FROM users u
       LEFT JOIN prospect_crm c ON c.user_id=u.id
-      LEFT JOIN landing_page_leads ll ON ll.id=(SELECT x.id FROM landing_page_leads x JOIN landing_pages xp ON xp.id=x.landing_page_id WHERE x.user_id=u.id AND COALESCE(xp.slug,'')<>'duit-start' ORDER BY datetime(x.created_at) DESC,x.id DESC LIMIT 1)
+      LEFT JOIN landing_page_leads ll ON ll.id=(SELECT x.id FROM landing_page_leads x JOIN landing_pages xp ON xp.id=x.landing_page_id WHERE x.user_id=u.id AND COALESCE(xp.slug,'')<>'duit-start' AND COALESCE(x.source_type,'')<>'cta_offer_followup' ORDER BY datetime(x.created_at) DESC,x.id DESC LIMIT 1)
       LEFT JOIN landing_pages lp ON lp.id=COALESCE(ll.landing_page_id,c.landing_page_id)
       LEFT JOIN (
         SELECT dl.user_id,MAX(dl.created_at) design_requested_at,MAX(dl.continued_at) design_confirmed_at,MAX(dl.design_offer_accepted_at) design_offer_accepted_at
