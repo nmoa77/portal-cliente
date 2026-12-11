@@ -6,7 +6,7 @@ const db=require('./db');
 const {requireAdmin}=require('./auth');
 const {deliver}=require('./email');
 
-const STAGES=new Set(['por_analisar','prioritario','contactar','aguardar','em_conversa','proposta','fechado','sem_interesse']);
+const STAGES=new Set(['por_analisar','prioritario','contactar','aguardar','em_conversa','proposta','adesao_pendente','fechado','sem_interesse']);
 const BLOCKED=new Set(['bounced','complained','suppressed','failed']);
 const BATCH_DAILY_CAP=25;
 const clean=(s,n)=>String(s==null?'':s).trim().slice(0,n);
@@ -52,7 +52,8 @@ const rowSQL=[
  "c.cta_target_url,c.proposal_view_count,c.email_open_count,c.email_sent_at,c.resend_status,",
  "COALESCE(f.stage,'por_analisar') stage,COALESCE(f.notes,'') followup_notes,f.next_contact_at,",
  "f.last_followup_at,f.last_subject,f.last_send_status,f.last_error,",
- "EXISTS(SELECT 1 FROM prospect_cta_followup_sends sent WHERE sent.user_id=u.id AND sent.converted_at IS NOT NULL) converted_to_lead,",
+ "EXISTS(SELECT 1 FROM prospect_cta_followup_sends sent WHERE sent.user_id=u.id AND sent.converted_at IS NOT NULL AND sent.conversion_service='duit_design_offer') offer_accepted,",
+ "EXISTS(SELECT 1 FROM prospect_cta_followup_sends sent WHERE sent.user_id=u.id AND sent.converted_at IS NOT NULL AND COALESCE(sent.conversion_service,'')<>'duit_design_offer') converted_to_lead,",
  "(SELECT sent.conversion_service FROM prospect_cta_followup_sends sent WHERE sent.user_id=u.id AND sent.converted_at IS NOT NULL ORDER BY sent.id DESC LIMIT 1) requested_service,",
  "EXISTS(SELECT 1 FROM email_unsubscribes x WHERE lower(trim(x.email))=lower(trim(u.email))) unsubscribed,",
  "EXISTS(SELECT 1 FROM deleted_prospects d WHERE lower(trim(d.email))=lower(trim(u.email))",
@@ -63,6 +64,7 @@ const rowSQL=[
  "WHERE u.is_prospect=1 AND COALESCE(c.cta_click_count,0)>0"
 ].join(' ');
 function reason(r){
+ if(r.offer_accepted||r.stage==='adesao_pendente'||r.lead_status==='oferta_aceite')return 'Adesão aceite — aguarda formalização';
  if(r.converted_to_lead)return 'Pedido recebido — já é Lead';
  if(r.unsubscribed)return 'Cancelou as comunicações';
  if(r.do_not_contact)return 'Não contactar';
@@ -78,10 +80,13 @@ function reason(r){
 function list(){
  const rows=db.prepare(rowSQL+' ORDER BY COALESCE(c.proposal_view_count,0) DESC,COALESCE(c.cta_click_count,0) DESC,c.cta_last_clicked_at DESC,u.id DESC').all().map(row=>({
   ...row,
-  converted_to_lead:Boolean(row.converted_to_lead||String(row.outreach_response||'').trim()||String(row.outreach_question||'').trim()),
+  offer_accepted:Boolean(row.offer_accepted||row.stage==='adesao_pendente'||row.lead_status==='oferta_aceite'),
+  converted_to_lead:!Boolean(row.offer_accepted||row.stage==='adesao_pendente'||row.lead_status==='oferta_aceite') &&
+   Boolean(row.converted_to_lead||String(row.outreach_response||'').trim()||String(row.outreach_question||'').trim()),
   blocked_reason:reason(row),eligible:!reason(row)
  }));
- return {count:rows.length,converted:rows.filter(x=>x.converted_to_lead).length,
+ return {count:rows.length,offers_accepted:rows.filter(x=>x.offer_accepted).length,
+  converted:rows.filter(x=>x.converted_to_lead).length,
   eligible:rows.filter(x=>x.eligible).length,
   excluded:rows.filter(x=>!x.eligible).length,rows};
 }
