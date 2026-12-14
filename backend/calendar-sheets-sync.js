@@ -456,6 +456,16 @@ function duitConfirmReceipt_(requestId,status,detail) {
     });
   }catch(err){console.log('DUIT confirmação:',err);}
 }
+function duitMappedCell_(mappings,field) {
+  try {
+    const list=Array.isArray(mappings)?mappings:[];
+    const m=list.find(x=>x&&x.field===field&&x.sheet_name&&x.cell_a1);
+    if(!m)return null;
+    const sheet=duitSpreadsheet_().getSheetByName(String(m.sheet_name));
+    return sheet?sheet.getRange(String(m.cell_a1)):null;
+  } catch(_) { return null; }
+}
+
 function doPost(e) {
   let requestId='';
   try {
@@ -468,22 +478,34 @@ function doPost(e) {
       return ContentService.createTextOutput('ok');
     }
     const post=x.post||{};
+    const mappings=Array.isArray(x.mappings)?x.mappings:[];
+    let touched=0;
     if(x.action==='delete'){
       ['text','inspiration','story'].forEach(f=>{
-        const cell=duitFindCell_(post.date,f);
-        if(cell)cell.clearContent();
+        const cell=duitMappedCell_(mappings,f)||duitFindCell_(post.date,f);
+        if(cell){cell.clearContent();touched++;}
       });
-      duitConfirmReceipt_(requestId,'ok','delete');
+      if(!touched){
+        const detail='Não encontrei células na Sheet para '+String(post.date||'data desconhecida');
+        duitConfirmReceipt_(requestId,'error',detail);
+        return ContentService.createTextOutput('error: '+detail);
+      }
+      duitConfirmReceipt_(requestId,'ok','delete: '+touched+' células');
       return ContentService.createTextOutput('ok');
     }
     ['text','inspiration','story'].forEach(f=>{
       if(!Object.prototype.hasOwnProperty.call(post,f))return;
-      const cell=duitFindCell_(post.date,f);
-      if(cell)cell.setValue(post[f]??'');
+      const cell=duitMappedCell_(mappings,f)||duitFindCell_(post.date,f);
+      if(cell){cell.setValue(post[f]??'');touched++;}
     });
     if(['draft','scheduled','published','cancelled'].includes(post.status))
       duitColorPublishedDay_(post.date,post.status);
-    duitConfirmReceipt_(requestId,'ok','upsert');
+    if(!touched){
+      const detail='Ligação OK, mas não encontrei células na Sheet para '+String(post.date||'data desconhecida');
+      duitConfirmReceipt_(requestId,'error',detail);
+      return ContentService.createTextOutput('error: '+detail);
+    }
+    duitConfirmReceipt_(requestId,'ok','upsert: '+touched+' células');
     return ContentService.createTextOutput('ok');
   }catch(err){
     duitConfirmReceipt_(requestId,'error',err.message);
