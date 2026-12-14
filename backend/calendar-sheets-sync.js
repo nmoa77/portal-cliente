@@ -599,9 +599,28 @@ function register(app){
       const link=links.find(x=>String(x.webhook_secret)===String(b.secret||''));
       if(!link)return res.status(403).json({error:'Ligação inválida.'});
       const rows=db.prepare(`SELECT * FROM social_posts WHERE user_id=? AND date=? ORDER BY id`).all(link.user_id,String(b.date));
-      if(rows.length===0)return res.status(404).json({error:'Não existe post para essa data.'});
       if(rows.length>1)return res.status(409).json({error:'Existe mais do que um post nessa data.'});
-      post=rows[0];
+      if(rows.length===0){
+        // Uma edição feita diretamente na Google Sheet deve poder criar o dia
+        // no portal. Antes, a sincronização em tempo real só funcionava se o
+        // post já existisse na BD; novos conteúdos eram ignorados com 404.
+        if(!['text','inspiration','story'].includes(field))
+          return res.status(404).json({error:'Não existe post para essa data.'});
+        if(!String(value||'').trim())
+          return res.json({ok:true,ignored:true,date:String(b.date),field});
+        const initial={
+          text:field==='text'?value:'',
+          inspiration:field==='inspiration'?value:null,
+          story:field==='story'?value:null
+        };
+        const created=db.prepare(`INSERT INTO social_posts(user_id,network,date,text,inspiration,story,status)
+          VALUES(?,?,?,?,?,?,?)`).run(
+            link.user_id,'instagram',String(b.date),initial.text,initial.inspiration,initial.story,'draft'
+          );
+        post=db.prepare('SELECT * FROM social_posts WHERE id=?').get(Number(created.lastInsertRowid));
+      }else{
+        post=rows[0];
+      }
     }
     if(!post)return res.status(404).json({error:'Post não encontrado.'});
 
