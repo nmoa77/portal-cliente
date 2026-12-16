@@ -90,4 +90,23 @@ async function topicSources(db,query,{fetcher=globalThis.fetch,count=12}={}){
  if(!category)return {sources:[],category:null,source:'unavailable'};
  return {...pagesFor(db,query,category,{count}),source};
 }
-module.exports={topicSources,matchCatalog,extractCategories,matchCategories,pagesFor,ensure};
+// Para a pesquisa geral: rodar as páginas dos catálogos já conhecidos.
+ // Não é um segundo motor de busca; são fichas públicas verificáveis.
+function automaticDirectorySources(db,{count=12,shouldSkip=()=>false}={}){
+ const sources=[],seen=new Set();
+ const max=Math.min(20,Math.max(0,Number(count)||0));
+ if(!max)return sources;
+ for(let round=0;round<2 && sources.length<max;round++){
+  for(const category of catalogs){
+   if(sources.length>=max)break;
+   // Avançar mesmo quando uma página já foi consultada recentemente.
+   for(let attempt=0;attempt<Math.min(category.pages,4);attempt++){
+    const source=pagesFor(db,'__automatic__',category,{count:1}).sources[0];
+    if(seen.has(source.url)||shouldSkip(source.url))continue;
+    sources.push(source);seen.add(source.url);break;
+   }
+  }
+ }
+ return sources;
+}
+module.exports={topicSources,matchCatalog,extractCategories,matchCategories,pagesFor,ensure,automaticDirectorySources};

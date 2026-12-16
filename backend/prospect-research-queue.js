@@ -2,6 +2,7 @@
 // A fila de pesquisa é persistente: um novo clique escolhe novas combinações
 // de distrito/setor e evita voltar às mesmas páginas nas rondas seguintes.
 const {getSources}=require('./prospect-sources');
+const {automaticDirectorySources}=require('./prospect-topic-sources');
 const districts=[
  'Viana do Castelo','Braga','Porto','Vila Real','Bragança','Aveiro',
  'Viseu','Guarda','Coimbra','Castelo Branco','Leiria','Santarém',
@@ -78,7 +79,13 @@ function plan(db,{queries=9,seeds=3}={}){
  // Marcar já no início evita repetir temas se houver reinício do servidor.
  const mark=db.prepare("UPDATE prospect_research_topics SET used=used+1,last_attempt=datetime('now'),error=NULL WHERE id=?");
  db.transaction(()=>{for(const t of selected)mark.run(t.id);})();
- const items=getSources().filter(x=>!seenRecently(db,x.url,21)).slice(0,Math.max(0,Math.min(20,Number(seeds)||0)));
+ const target=Math.max(0,Math.min(20,Number(seeds)||0));
+ const items=getSources().filter(x=>!seenRecently(db,x.url,21)).slice(0,target);
+ // A lista fixa acaba por ficar toda em cooldown. Completar com páginas
+ // de diretórios setoriais, usando a paginação persistente e o mesmo histórico.
+ if(items.length<target)items.push(...automaticDirectorySources(db,{
+  count:target-items.length,shouldSkip:url=>seenRecently(db,url,21)
+ }));
  return {queries:selected.map(x=>({...x})),sources:items,remaining:db.prepare('SELECT COUNT(*) c FROM prospect_research_topics WHERE used=(SELECT MIN(used) FROM prospect_research_topics)').get().c};
 }
 function releaseUnusedTopics(db,topics,attempted){

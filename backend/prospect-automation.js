@@ -78,11 +78,11 @@ function register(app){
     research.releaseUnusedTopics(db,plan.queries,result.progress.queriesDone);
    const importing={...result.progress,phase:'importing',currentSource:'A guardar no CRM',sourceUrl:'',lastErrors:result.errors.slice(-6)};
    onProgress(importing);
-   const saved=importCandidates(result.candidates,{limit:100});
+   const saved=result.candidates.length?importCandidates(result.candidates,{limit:100}):{imported:0,skipped:0,issues:[],reasons:{}};
    const errors=result.errors.concat(saved.issues);
-   const status=saved.imported>0?'completed':(result.progress.googleStatus==='unavailable'&&!result.checked?'blocked':'no_new');
+   const status=saved.imported>0?'completed':(!result.checked&&(result.progress.googleStatus==='unavailable'||result.errors.length>0)?'blocked':'no_new');
    const message=status==='blocked'
-    ?'O Google limitou as pesquisas automáticas e não foi identificada uma fonte pública adequada para este assunto.'
+    ?'Não foi possível consultar fontes públicas nesta execução. Veja os erros da pesquisa; nenhum contacto foi importado.'
     :status==='no_new'
      ?(matchedTopic?.category
        ?'Foram consultadas fichas do setor '+matchedTopic.category+', mas ainda não entraram contactos novos no CRM.'
@@ -95,7 +95,8 @@ function register(app){
    finish.run(status,result.progress.pagesDone,result.candidates.length,saved.imported,saved.skipped,
     errors.length,JSON.stringify(errors).slice(0,22000),JSON.stringify(completed),id);
    console.log('[prospect-auto] pesquisa concluída:',{id,urls:result.sources,queries:result.progress.queriesDone,found:result.candidates.length,
-    imported:saved.imported,skipped:saved.skipped,errors:errors.length});
+    imported:saved.imported,skipped:saved.skipped,errors:errors.length,
+    lastErrors:errors.slice(-3)});
   }catch(e){
    const msg=String(e&&e.stack||e).slice(0,1500);
    const failed={...(progress||{}),phase:'failed',lastErrors:[{error:msg}]};

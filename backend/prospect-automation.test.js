@@ -29,7 +29,8 @@ test('a rota POST de prospeção usa o pedido recebido e inicia sem erro',async(
    progress:{queriesDone:0,pagesDone:0,found:0,errors:0}})},
   './prospect-import':{importCandidates:()=>({imported:0,skipped:0,reasons:{},issues:[]})},
   './prospect-research-queue':research,
-  './prospect-custom-input':{parseCustomInput:v=>({type:'query',value:v,display:v})}
+  './prospect-custom-input':{parseCustomInput:v=>({type:'query',value:v,display:v})},
+  './prospect-topic-sources':{topicSources:async()=>({sources:[]})}
  };
  const mod={exports:{}};
  const sandbox={

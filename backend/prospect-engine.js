@@ -97,7 +97,7 @@ async function discover({
    const msg=String(e.message||e).slice(0,320);
    errors.push({source:'Pesquisa Google: '+topic.query,error:msg});
    onTopicError(topic.id,msg);
-   if(/Google não devolveu resultados|Google exige consentimento|Google:.*Google não devolveu/i.test(msg))googleErrors++;
+   googleErrors++;
   }
   progress.queriesDone++;emit('search_done');
   if(googleErrors>=2){
@@ -105,6 +105,9 @@ async function discover({
    emit('google_unavailable');
    break; // Os restantes temas não são desperdiçados quando o Google bloqueia.
   }
+ }
+ if(topics.length&&progress.queriesDone>0&&googleErrors===progress.queriesDone){
+  progress.googleStatus='unavailable';emit('google_unavailable');
  }
  // A pesquisa só usa páginas que tenham evidência pública de nome + email + localidade.
  for(const source of sources){

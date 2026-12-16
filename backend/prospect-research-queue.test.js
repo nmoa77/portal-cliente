@@ -41,3 +41,19 @@ test('recently visited source URLs are not selected again',()=>{
   assert.ok(research.seenRecently(db,first.sources[0].url,21));
  }finally{db.close();}
 });
+
+test('automatic research still has fresh public pages after all fixed sources are in cooldown',()=>{
+ const db=new Database(':memory:');
+ try{
+  research.ensure(db);
+  const {getSources}=require('./prospect-sources');
+  getSources().forEach(x=>research.recordUrl(db,x.url,{found:1}));
+  const first=research.plan(db,{queries:9,seeds:15});
+  assert.equal(first.sources.length,15);
+  assert.ok(first.sources.every(x=>x.directory==='verportugal'&&x.location===''));
+  first.sources.forEach(x=>research.recordUrl(db,x.url,{found:1}));
+  const next=research.plan(db,{queries:9,seeds:15});
+  assert.equal(next.sources.length,15);
+  assert.ok(next.sources.every(x=>!first.sources.some(y=>x.url===y.url)));
+ }finally{db.close();}
+});
