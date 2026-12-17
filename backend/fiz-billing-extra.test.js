@@ -1,0 +1,41 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const DB=require('better-sqlite3');
+const extra=require('./fiz-billing-extra');
+test('credit note must match original, customer and full amount',()=>{
+ const r={documentType:'CREDIT_NOTE',parentInvoiceId:'inv1',customer:{ref:'c1'},summary:{total:-123}};
+ assert.equal(extra.creditMatches(r,'inv1','c1',12300),true);
+ assert.equal(extra.creditMatches(r,'inv2','c1',12300),false);
+ assert.equal(extra.creditMatches(r,'inv1','c2',12300),false);
+ assert.equal(extra.creditMatches(r,'inv1','c1',12000),false);
+});
+test('client documents require explicit share, matching email, active owner and revocation',async()=>{
+ const db=new DB(':memory:');
+ try{
+  db.exec(`CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,company TEXT,email TEXT,role TEXT,is_active INTEGER,is_prospect INTEGER,parent_user_id INTEGER,is_account_owner INTEGER);
+  INSERT INTO users VALUES(1,'One','A','a@example.test','client',1,0,NULL,1),(2,'Two','B','b@example.test','client',1,0,NULL,1),(3,'Staff','A','a@example.test','client',1,0,1,0);`);
+  const routes={},app=Object.fromEntries(['get','post','delete'].map(m=>[m,(path,...h)=>routes[m+' '+path]=h.at(-1)]));
+  let enabled=true;
+  const r={id:'inv1',status:'ISSUED',documentType:'INVOICE',number:'FT1',date:'2026-12-17',customer:{ref:'cust1',data:{email:'A@example.test'}},summary:{total:123}};
+  extra(app,{db,requireAdmin:()=>{},requireAuth:()=>{},config:()=>({clientDocumentsEnabled:enabled}),connect:async mode=>{assert.equal(mode,'production');return {company:{id:'org1'},getInvoice:async()=>r,pdf:async()=> 'https://storage.googleapis.com/test?signature=x'};}});
+  const call=async(method,path,id=1,body={})=>{const out={status:200};await routes[method+' '+path]({params:{id:'inv1'},query:{},body,user:{id,role:'client'}},{set(){},status(s){out.status=s;return this;},json(v){out.data=v;},redirect(s,url){out.status=s;out.url=url;}});return out;};
+  const list='/api/client/fiz/documents',pdf=list+'/:id/pdf',share='/api/fiz/documents/:id/share';
+  assert.equal((await call('get',list)).data.rows.length,0);
+  assert.equal((await call('post',share,1,{confirm:true,user_id:2})).status,409);
+  assert.equal((await call('post',share,1,{confirm:true,user_id:3})).status,409);
+  assert.equal((await call('post',share,1,{user_id:1})).status,409);
+  assert.equal((await call('post',share,1,{confirm:true,user_id:1})).status,200);
+  assert.equal((await call('get',list)).data.rows.length,1);
+  assert.equal((await call('get',pdf,1)).status,302);
+  assert.equal((await call('get',pdf,2)).status,404);
+  assert.equal((await call('get',list,3)).status,403);
+  r.customer.data.email='changed@example.test';
+  assert.equal((await call('get',pdf,1)).status,404);
+  assert.equal((await call('get',list)).data.rows.length,0);
+  r.customer.data.email='a@example.test';
+  enabled=false;assert.equal((await call('get',list)).data.enabled,false);
+  enabled=true;assert.equal((await call('delete',share,1,{confirm:true})).status,200);
+  assert.equal((await call('get',pdf,1)).status,404);
+ }finally{db.close();}
+});

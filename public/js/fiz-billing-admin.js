@@ -16,7 +16,8 @@
  const table=(head,rows)=>'<div class="card table-card" style="overflow:auto"><table class="table"><thead><tr>'+head.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'+(rows.length?'':'<div class="empty">Sem registos.</div>')+'</div>';
  const pagination=more=>'<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px">'+button('prev','Anterior','ghost',offset===0)+button('next','Seguinte','ghost',!more)+'</div>';
  function quoteDetail(data){
-  const q=data.q,d=data.document,r=data.remote,config=data.config,rs=data.receipts||[];
+  const q=data.q,d=data.document,r=data.remote,config=data.config,rs=data.receipts||[],extra=data.extra||{},note=extra.credit;
+  const emailButton=id=>button('email','Enviar PDF de teste','ghost',!config.sandboxEmailReady,'data-remote="'+safe(id)+'"');
   const valid=!!data.snapshot&&!data.blocker;
   const rows=data.items.map(i=>'<tr><td>'+safe(i.label)+'</td><td>'+money(i.amount)+'</td></tr>');
   let html='<div style="margin-bottom:14px">'+button('backquotes','‹ Orçamentos')+'</div>'+
@@ -32,7 +33,7 @@
    button('prepare','Preparar rascunho de teste','yellow',!valid||!config.sandboxReady||!data.caes.length)+'<p class="lede">A fatura-recibo exige um único pagamento integral registado. Para pagamentos parciais, use fatura e recibos separados.</p>';
   }else{
    html+='<p><strong>'+label(d.snapshot.type)+'</strong> · '+label(d.state)+(d.number?' · '+safe(d.number):'')+'</p>'+
-   (d.error?warning(d.error):'')+(d.remote_id?pdf(d.remote_id,'sandbox'):'');
+   (d.error?warning(d.error):'')+(d.remote_id?pdf(d.remote_id,'sandbox'):'')+(d.state==='ISSUED'&&d.remote_id?' '+emailButton(d.remote_id):'');
    if(r){
     html+='<p>FIZ: <strong>'+label(r.status)+'</strong> · '+money(r.total)+'</p><p>'+ (r.matches&&r.unchanged?'✓ Valores conciliados e orçamento inalterado':'Emissão bloqueada: valores, cliente ou orçamento divergentes.')+'</p>';
     if(d.state==='DRAFT'&&r.status==='DRAFT')html+=button('issue','Emitir documento de teste','yellow',!r.matches||!r.unchanged||!r.revision);
@@ -41,9 +42,21 @@
   html+='</div><div class="card"><h3>Pagamentos e recibos</h3><p class="lede">Cada recibo é uma operação manual, associada a um pagamento já registado no orçamento.</p>';
   html+=table(['Data','Meio','Valor','Recibo'],data.payments.map(p=>{
    const receipt=rs.find(x=>x.payment_id===p.id);
-   const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!rs.some(x=>x.state!=='ISSUED')&&!!p.method;
-   return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+safe(p.method||'—')+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox'):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
+   const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED')&&!!p.method;
+   return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+safe(p.method||'—')+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox')+(receipt.state==='ISSUED'?' '+emailButton(receipt.remote_id):''):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
   }))+ '</div>';
+  if(d?.state==='ISSUED'){
+   html+='<div class="card" style="margin-top:15px"><h3>Nota de crédito integral · Sandbox</h3><p class="lede">Ação de teste. Não efetua reembolsos nem altera pagamentos comerciais.</p>';
+   if(!note){
+    html+='<div class="field"><label>Motivo</label><select id="fiz-credit-code"><option value="RETURN_GOODS_SERVICES">Devolução integral</option><option value="OPERATION_CANCELLATION">Anulação do negócio</option></select></div><div class="field"><label>Observação interna</label><textarea id="fiz-credit-reason" maxlength="500" rows="2"></textarea></div>'+button('credit-prepare','Preparar nota de crédito de teste','ghost',!r?.matches||!config.sandboxReady);
+   }else{
+    html+='<p>'+label(note.state)+' · '+safe(note.number||'')+'</p>'+(note.error?warning(note.error):'')+(extra.error?warning(extra.error):'')+
+     (note.remote_id?pdf(note.remote_id,'sandbox'):'')+(note.state==='ISSUED'&&note.remote_id?' '+emailButton(note.remote_id):'');
+    if(note.state==='DRAFT'&&extra.remote?.status==='DRAFT')html+=button('credit-issue','Emitir nota de crédito de teste','yellow',!extra.remote.matches||!extra.remote.revision);
+   }
+   html+='</div>';
+  }
+  html+='<div class="card" style="margin-top:15px"><h3>Histórico de emails de teste</h3><p class="lede">Enviados exclusivamente para o endereço interno configurado. Aceitação pelo Resend não confirma entrega.</p>'+table(['Data','Documento','Destinatário','Estado'],(extra.emails||[]).map(e=>'<tr><td>'+safe(fmtDate(e.created_at))+'</td><td>'+label(e.kind)+'</td><td>'+safe(e.recipient)+'</td><td>'+safe(({ACCEPTED:'Aceite pelo Resend',REVIEW:'Por confirmar',FAILED:'Falhou',SENDING:'Em envio'})[e.state]||e.state)+'</td></tr>'))+'</div>';
   return html;
  }
  async function view(main){
@@ -53,9 +66,9 @@
   try{
    if(section==='settings'){
     const c=await api(base+'settings');
-    html='<div class="grid g-2"><div class="card"><h3>Sandbox</h3><p>'+ (c.sandboxReady?'Variáveis configuradas.':'Configuração pendente.')+'</p><p>Variáveis Railway: <code>FIZ_API_KEY</code> (chave de teste própria), <code>FIZ_MODE=sandbox</code>, <code>FIZ_AUTO_INVOICE=false</code>.</p>'+button('checkSandbox','Testar ligação','yellow',!c.sandboxReady)+'</div><div class="card"><h3>Consulta de documentos reais</h3><p>'+(c.productionReadReady?'Chave de consulta configurada.':'Configuração pendente.')+'</p><p><code>FIZ_READ_API_KEY</code> da conta DUIT. Esta integração só permite leitura em produção.</p>'+button('checkProduction','Testar ligação','yellow',!c.productionReadReady)+'</div></div>'+warning('A emissão real e automática está bloqueada. Não cole chaves nesta página.');
+    html='<div class="grid g-2"><div class="card"><h3>Sandbox</h3><p>'+ (c.sandboxReady?'Variáveis configuradas.':'Configuração pendente.')+'</p><p>Variáveis Railway: <code>FIZ_API_KEY</code> (chave de teste própria), <code>FIZ_MODE=sandbox</code>, <code>FIZ_AUTO_INVOICE=false</code>.</p><p><code>FIZ_SANDBOX_EMAIL_TO</code>: endereço interno para PDFs de teste ('+(c.sandboxEmailReady?'configurado':'por configurar')+').</p>'+button('checkSandbox','Testar ligação','yellow',!c.sandboxReady)+'</div><div class="card"><h3>Consulta de documentos reais</h3><p>'+(c.productionReadReady?'Chave de consulta configurada.':'Configuração pendente.')+'</p><p><code>FIZ_READ_API_KEY</code> da conta DUIT. Esta integração só permite leitura em produção.</p><p>Documentos na Área Cliente: '+(c.clientDocumentsEnabled?'ativados, com autorização individual':'desativados')+'. Variável <code>FIZ_CLIENT_DOCUMENTS_ENABLED</code>.</p>'+button('checkProduction','Testar ligação','yellow',!c.productionReadReady)+'</div></div>'+warning('A emissão real e automática está bloqueada. Não cole chaves nesta página.');
    }else if(section==='quotes'){
-    if(selectedQuote){detail=await api(base+'quotes/'+Number(selectedQuote));html=quoteDetail(detail);}
+    if(selectedQuote){const [data,extra]=await Promise.all([api(base+'quotes/'+Number(selectedQuote)),api(base+'quotes/'+Number(selectedQuote)+'/extra')]);detail={...data,extra};html=quoteDetail(detail);}
     else{
      const rows=(await api('/api/quotes')).filter(q=>q.status==='accepted');
      html=warning('Emissão exclusivamente manual, em sandbox. Nenhum documento de teste é disponibilizado ao cliente.')+table(['Orçamento','Cliente','Total','Pago',''],rows.map(q=>'<tr><td><strong>'+safe(q.number)+'</strong><div>'+safe(q.title)+'</div></td><td>'+safe(q.client_company||q.client_name)+'</td><td>'+money(q.total)+'</td><td>'+money(q.paid_total)+'</td><td>'+button('quote','Faturar','yellow',false,'data-id="'+Number(q.id)+'"')+'</td></tr>'));
@@ -68,7 +81,7 @@
      const params=new URLSearchParams({environment,offset:String(offset),search,schedule:scheduleFilter});
      const result=await api(base+'documents?'+params);
      html+='<div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap"><input id="fiz-search" placeholder="Pesquisar cliente ou documento" value="'+safe(search)+'">'+button('search','Pesquisar')+(scheduleFilter?button('clearSchedule','Remover filtro de agendamento'):'')+button('refresh','Atualizar')+'</div>'+
-      table(['Documento','Cliente','Data','Valor','Estado','Origem',''],result.rows.map(x=>'<tr><td><strong>'+safe(x.number||'—')+'</strong><div>'+label(x.type)+'</div></td><td>'+safe(x.customer)+'</td><td>'+safe(fmtDate(x.date))+'</td><td>'+money(x.total)+'</td><td>'+label(x.status)+'</td><td>'+(x.scheduleTemplateId?'Subscrição'+(x.subscriptionId?' #'+Number(x.subscriptionId):' · por associar'):'Manual')+'</td><td>'+pdf(x.id,environment)+'</td></tr>'))+pagination(result.more);
+      table(['Documento','Cliente','Data','Valor','Estado','Origem',''],result.rows.map(x=>'<tr><td><strong>'+safe(x.number||'—')+'</strong><div>'+label(x.type)+'</div></td><td>'+safe(x.customer)+'</td><td>'+safe(fmtDate(x.date))+'</td><td>'+money(x.total)+'</td><td>'+label(x.status)+'</td><td>'+(x.scheduleTemplateId?'Subscrição'+(x.subscriptionId?' #'+Number(x.subscriptionId):' · por associar'):'Manual')+'</td><td>'+pdf(x.id,environment)+(environment==='production'&&c.clientDocumentsEnabled?' '+button('share','Gerir acesso','ghost',false,'data-remote="'+safe(x.id)+'"'):'')+'</td></tr>'))+pagination(result.more);
     }else{
      const result=await api(base+'schedules?'+new URLSearchParams({environment,offset:String(offset)}));
      html+=warning('Estes agendamentos são geridos no FIZ. Aqui apenas os consulta e associa a uma subscrição, sem criar novas faturas recorrentes.')+
@@ -98,18 +111,32 @@
      const c=await api(base+'connection?environment='+(action==='checkSandbox'?'sandbox':'production'));
      toast('Ligação confirmada: '+c.company.name+' · '+c.environment,'check');return;
     }
-    if(action==='link'){
+    if(action==='share'){
+     const key=encodeURIComponent(b.dataset.remote),info=await api(base+'documents/'+key+'/share');
+     if(info.shared){
+      if(!await window.duitConfirm('Este documento está partilhado com a conta #'+info.shared.user_id+'. Revogar o acesso?'))return;
+      await api(base+'documents/'+key+'/share',{method:'DELETE',body:{confirm:true}});
+     }else{
+      if(info.candidates.length!==1)throw Error('Não existe uma única conta ativa DUIT com o mesmo email do cliente FIZ.');
+      const candidate=info.candidates[0];
+      if(!await window.duitConfirm('Disponibilizar este documento real de '+info.customer+' à conta '+(candidate.company||candidate.name)+' ('+candidate.email+')?'))return;
+      await api(base+'documents/'+key+'/share',{method:'POST',body:{confirm:true,user_id:candidate.id}});
+     }
+    }else if(action==='link'){
      const key=b.dataset.key,sub=Number(document.getElementById('fiz-link-'+key).value);
      if(!sub)throw Error('Escolha uma subscrição.');
      if(!await window.duitConfirm('Associar este agendamento FIZ a esta subscrição DUIT? Não será emitido nenhum documento.'))return;
      await api(base+'schedules/'+key+'/link?environment='+environment,{method:'POST',body:{subscription_id:sub,confirm:true}});
-    }else if(['prepare','issue','receipt'].includes(action)){
-     const messages={prepare:'Preparar rascunho de teste no FIZ?',issue:'Emitir este documento exclusivamente na sandbox, sem validade fiscal?',receipt:'Registar este pagamento e emitir o recibo apenas na sandbox?'};
+    }else if(['prepare','issue','receipt','credit-prepare','credit-issue','email'].includes(action)){
+     const messages={prepare:'Preparar rascunho de teste no FIZ?',issue:'Emitir este documento exclusivamente na sandbox, sem validade fiscal?',receipt:'Registar este pagamento e emitir o recibo apenas na sandbox?', 'credit-prepare':'Preparar nota de crédito integral de teste? Não efetua reembolso.', 'credit-issue':'Emitir a nota de crédito exclusivamente na sandbox?',email:'Enviar ou reenviar o PDF de teste apenas ao endereço interno configurado?'};
      if(!await window.duitConfirm(messages[action]))return;
      const body={confirm:true};
      if(action==='prepare'){body.type=main.querySelector('#fiz-type').value;body.cae=main.querySelector('#fiz-cae').value;}
      if(action==='issue')body.revision=detail?.remote?.revision;
      if(action==='receipt')body.payment_id=Number(b.dataset.payment);
+     if(action==='credit-prepare'){body.reasonCode=main.querySelector('#fiz-credit-code').value;body.reason=main.querySelector('#fiz-credit-reason').value.trim();}
+     if(action==='credit-issue')body.revision=detail?.extra?.remote?.revision;
+     if(action==='email')body.remote_id=b.dataset.remote;
      await api(base+'quotes/'+Number(selectedQuote)+'/'+action,{method:'POST',body});
     }
     toast('Operação concluída.','check');await view(main);

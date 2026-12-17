@@ -174,7 +174,7 @@ function inlineRemoteImages(html){
 }
 
 /* ---------- Entrega ---------- */
-async function sendViaResend({ to, subject, text, html, attachments = [] }) {
+async function sendViaResend({ to, subject, text, html, attachments = [], idempotencyKey }) {
   if (!RESEND_API_KEY) return { sent:false, status:'not_configured', id:null, error:'RESEND_API_KEY em falta' };
   const payload = { from: EMAIL_FROM, to: [to], subject };
   if (text) payload.text = text;
@@ -186,6 +186,7 @@ async function sendViaResend({ to, subject, text, html, attachments = [] }) {
       headers: {
         'Authorization': `Bearer ${RESEND_API_KEY}`,
         'Content-Type': 'application/json',
+        ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
       },
       body: JSON.stringify(payload),
     });
@@ -227,7 +228,7 @@ async function listResendEmails(limit=500) {
   }
 }
 
-async function deliver(db, { to, subject, body, html, user_id = null, kind = 'generic', force = false }) {
+async function deliver(db, { to, subject, body, html, user_id = null, kind = 'generic', force = false, fileAttachments = [], idempotencyKey }) {
   const withUnsubscribe = addUnsubscribe(to, body, html);
   body = withUnsubscribe.body;
   html = withUnsubscribe.html;
@@ -270,14 +271,14 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
     return {sent:false,status:'suppressed',id:null,error:null};
   }
 
-  let attachments=[];
+  let attachments=Array.isArray(fileAttachments)?fileAttachments:[];
   if(String(kind||'')==='prospect_outreach'&&html){
     const inlined=inlineRemoteImages(html);
     html=inlined.html;
-    attachments=inlined.attachments;
+    attachments=attachments.concat(inlined.attachments);
   }
 
-  return await sendViaResend({ to, subject, text: body || '', html: html || '', attachments });
+  return await sendViaResend({ to, subject, text: body || '', html: html || '', attachments, idempotencyKey });
 }
 
 /* ---------- Templates (tratamento formal — você) ---------- */

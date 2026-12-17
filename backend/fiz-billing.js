@@ -164,6 +164,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(!row?.remote_id||row.state!=='ISSUED')throw Error('Emita primeiro a fatura de teste.');
   const saved=JSON.parse(row.snapshot);
   if(saved.type!=='INVOICE')throw Error('Uma fatura-recibo não necessita de outro recibo.');
+  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_quote_credits'").get()&&db.prepare('SELECT 1 FROM fiz_quote_credits WHERE quote_id=?').get(id))throw Error('Existe uma nota de crédito ou tentativa. Registo de novos recibos bloqueado.');
   const data=load(id);
   if(!same(saved,snapshotOf(data,saved.type,saved.cae)))throw Error('Orçamento alterado.');
   const payment=toPayment(data.payments.find(p=>p.id===Number(req.body.payment_id))||{});
@@ -180,6 +181,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   // A reserva é feita antes da chamada fiscal; impede duplicações também entre processos.
   const attempt=randomUUID();
   const claim=db.transaction(()=>{
+   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_quote_credits'").get()&&db.prepare('SELECT 1 FROM fiz_quote_credits WHERE quote_id=?').get(id))throw Error('Nota de crédito em curso.');
    const now=receipts(id);
    if(now.some(p=>p.state!=='ISSUED'||p.payment_id===payment.id)||now.length!==existing.length)throw Error('Outro pagamento está a ser processado.');
    db.prepare("INSERT INTO fiz_quote_receipts(quote_id,payment_id,attempt,snapshot,state) VALUES(?,?,?,?,'PAYING')").run(id,payment.id,attempt,JSON.stringify(payment));

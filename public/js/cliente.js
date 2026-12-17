@@ -65,6 +65,7 @@ function renderShell() {
     ...(canClient('projects_view') ? [{ id:'projects',icon:'folder',label:'Projetos',alert:s.unreadProjectNotes,alertTitle:`${s.unreadProjectNotes||0} nota(s) nova(s da DUIT)` }] : []),
     ...(canClient('calendar_view') ? [{ id:'calendar',icon:'cal',label:'Calendário' }] : []),
     ...(canClient('quotes_view') ? [{ id:'quotes',icon:'quote',label:'Orçamentos',alert:s.pendingQuotes,alertTitle:`${s.pendingQuotes||0} orçamento(s) por decidir` }] : []),
+    ...(isAccountOwner() ? [{id:'invoices',icon:'quote',label:'Documentos'}] : []),
     ...(canClient('support_view') ? [{ id:'support',icon:'chat',label:'Apoio',alert:s.unreadClientTickets,alertTitle:`${s.unreadClientTickets||0} pedido(s) com nova resposta da DUIT` }] : []),
     ...(isAccountOwner() || canClient('users_manage') ? [{ id:'team',icon:'users',label:'Equipa' }] : []),
     { id:'profile',icon:'user',label:'Perfil' },
@@ -1159,38 +1160,18 @@ function openQuoteReject(id) {
 /* =========================================================================
    FATURAS
    ========================================================================= */
-async function viewInvoices(main) {
-  const rows = await api('/api/invoices');
-  main.innerHTML = `
-    <div class="page-head">
-      <div>
-        <div class="eyebrow">Histórico financeiro</div>
-        <h1>Faturas</h1>
-        <p class="lede">Descarrega em PDF sempre que precisares. Faturas emitidas em euros com IVA incluído.</p>
-      </div>
-    </div>
-    <div class="card table-card">
-      ${rows.length === 0 ? `<div class="empty">Sem faturas.</div>` : `
-        <table class="table">
-          <thead><tr><th>Nº</th><th>Descrição</th><th>Data</th><th>Valor</th><th>Estado</th><th></th></tr></thead>
-          <tbody>
-            ${rows.map(i => `
-              <tr>
-                <td><strong>${i.number}</strong></td>
-                <td>${escapeHtml(i.description)}</td>
-                <td>${fmtDate(i.issued_at)}</td>
-                <td>${fmtMoney(i.amount)}</td>
-                <td>${statusPill(i.status)}</td>
-                <td style="text-align:right;">
-                  <button class="btn btn-ghost btn-sm" onclick="toast('PDF descarregado', 'dl')">${svg('dl')} PDF</button>
-                </td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      `}
-    </div>
-  `;
+async function viewInvoices(main,offset=0) {
+  if(!isAccountOwner())throw new Error('Sem permissão para consultar documentos.');
+  const result=await api('/api/client/fiz/documents?offset='+Number(offset));
+  if(state.view!=='invoices')return;
+  const labels={INVOICE:'Fatura',INVOICE_RECEIPT:'Fatura-recibo',RECEIPT:'Recibo',CREDIT_NOTE:'Nota de crédito',DEBIT_NOTE:'Nota de débito',SIMPLIFIED_INVOICE:'Fatura simplificada',ISSUED:'Emitido',PAID:'Pago'};
+  main.innerHTML='<div class="page-head"><div><div class="eyebrow">Histórico financeiro</div><h1>Documentos</h1><p class="lede">Faturas, recibos e outros documentos disponibilizados pela DUIT.</p></div></div>'+
+   (result.unavailable?'<div class="card" style="margin-bottom:12px">Alguns documentos estão temporariamente indisponíveis.</div>':'')+
+   '<div class="card table-card" style="overflow:auto">'+(!result.enabled?'<div class="empty">Os documentos ainda não foram disponibilizados.</div>':result.rows.length===0?'<div class="empty">Sem documentos nesta página.</div>':
+    '<table class="table"><thead><tr><th>N.º</th><th>Tipo</th><th>Data</th><th>Valor</th><th>Estado</th><th></th></tr></thead><tbody>'+result.rows.map(i=>'<tr><td><strong>'+escapeHtml(i.number)+'</strong></td><td>'+escapeHtml(labels[i.type]||i.type)+'</td><td>'+escapeHtml(fmtDate(i.date))+'</td><td>'+(i.total==null?'—':fmtMoney(i.total))+'</td><td>'+escapeHtml(labels[i.status]||i.status)+'</td><td><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="/api/client/fiz/documents/'+encodeURIComponent(i.id)+'/pdf">PDF</a></td></tr>').join('')+'</tbody></table>')+'</div>'+
+    (result.enabled?'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px"><button class="btn btn-ghost btn-sm" id="fiz-prev" '+(offset===0?'disabled':'')+'>Anterior</button><button class="btn btn-ghost btn-sm" id="fiz-next" '+(result.more?'':'disabled')+'>Seguinte</button></div>':'');
+  main.querySelector('#fiz-prev')?.addEventListener('click',()=>viewInvoices(main,Math.max(0,offset-20)).catch(e=>toast(e.message,'cancel')));
+  main.querySelector('#fiz-next')?.addEventListener('click',()=>viewInvoices(main,offset+20).catch(e=>toast(e.message,'cancel')));
 }
 
 /* =========================================================================

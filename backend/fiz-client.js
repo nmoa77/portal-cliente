@@ -6,7 +6,9 @@ function id(value){if(!validId(value))throw Error('Identificador FIZ inválido.'
 function settings(env=process.env){
  const testKey=(env.FIZ_API_KEY||'').trim();
  return {sandboxReady:env.FIZ_MODE==='sandbox'&&env.FIZ_AUTO_INVOICE==='false'&&testKey.startsWith('fiz_test_')&&testKey.length>9,
-  productionReadReady:!!(env.FIZ_READ_API_KEY||'').trim(),automaticIssuing:false,productionIssuing:false};
+  productionReadReady:!!(env.FIZ_READ_API_KEY||'').trim(),automaticIssuing:false,productionIssuing:false,
+  sandboxEmailReady:/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((env.FIZ_SANDBOX_EMAIL_TO||'').trim())&&!!(env.RESEND_API_KEY||'').trim(),
+  clientDocumentsEnabled:env.FIZ_CLIENT_DOCUMENTS_ENABLED==='true'&&!!(env.FIZ_READ_API_KEY||'').trim()};
 }
 async function connect(environment,{env=process.env,fetcher=globalThis.fetch}={}){
  const config=settings(env);
@@ -55,16 +57,27 @@ async function connect(environment,{env=process.env,fetcher=globalThis.fetch}={}
   },
   issue:(remoteId,revision,attempt)=>post('/invoices/'+id(remoteId)+'/issue',{expectedUpdatedAt:revision},attempt+'-issue'),
   pay:(remoteId,payment,attempt)=>post('/invoices/'+id(remoteId)+'/pay',{amount:payment.cents/100,method:payment.method,date:payment.date},attempt+'-receipt'),
+  credit:(remoteId,reasonCode,reason,attempt)=>post('/invoices/credit-notes',{parentInvoiceId:remoteId,reasonCode,reason,issue:false},attempt+'-credit'),
   async pdf(remoteId){
    const result=await request('/invoices/'+id(remoteId)+'/pdf?isDuplicate=false');
    const raw=typeof result==='string'?result:result?.url;
    if(typeof raw!=='string')throw Error('PDF indisponível.');
    const u=new URL(raw);
    if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||!u.search)throw Error('URL PDF inválida.');
-   // Accept only signed links on Google's storage service. No server-side download.
+   // Accept only signed links on Google's storage service. Only sandbox downloads use this signed URL.
    if(u.hostname!=='storage.googleapis.com'&&!/^[a-z0-9._-]+\.storage\.googleapis\.com$/.test(u.hostname))throw Error('Armazenamento PDF não autorizado.');
    if(environment==='sandbox'&&!(u.hostname==='fiz-sandbox-userdata.storage.googleapis.com'||u.hostname==='storage.googleapis.com'&&u.pathname.startsWith('/fiz-sandbox-userdata/')))throw Error('PDF de teste não confirmado.');
    return raw;
+  },
+  async downloadSandboxPdf(remoteId){
+   if(environment!=='sandbox')throw Error('Anexos por email disponíveis apenas na sandbox.');
+   const url=await this.pdf(remoteId);
+   const response=await fetcher(url,{headers:{accept:'application/pdf'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(20000)});
+   if(!response.ok||!response.body)throw Error('PDF de teste indisponível.');
+   const reader=response.body.getReader(),parts=[];let size=0;
+   try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>10*1024*1024)throw Error('PDF superior a 10 MB.');parts.push(Buffer.from(value));}}
+   finally{await reader.cancel().catch(()=>{});}
+   const pdf=Buffer.concat(parts);if(pdf.subarray(0,5).toString()!=='%PDF-')throw Error('Resposta não é um PDF.');return pdf;
   }
  };
 }
