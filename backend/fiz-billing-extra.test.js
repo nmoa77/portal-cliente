@@ -39,3 +39,15 @@ test('client documents require explicit share, matching email, active owner and 
   assert.equal((await call('get',pdf,1)).status,404);
  }finally{db.close();}
 });
+
+test('only the confirmed DUIT sender mailbox bypasses registered client block',()=>{
+ const db=new DB(':memory:');
+ try{
+  db.exec("CREATE TABLE users(role TEXT,email TEXT); INSERT INTO users VALUES('client','info@duit.pt'),('client','other@example.test')");
+  assert.equal(extra.sandboxRecipientAllowed(db,'info@duit.pt',{EMAIL_FROM:'DUIT <info@duit.pt>'}),true);
+  assert.equal(extra.sandboxRecipientAllowed(db,'info@duit.pt',{EMAIL_FROM:'other@example.test'}),false);
+  assert.equal(extra.sandboxRecipientAllowed(db,'other@example.test',{EMAIL_FROM:'other@example.test'}),false);
+  assert.equal(extra.sandboxRecipientAllowed(db,'internal@example.test',{}),true);
+  assert.equal(extra.sandboxRecipientAllowed(db,'not-an-email',{}),false);
+ }finally{db.close();}
+});

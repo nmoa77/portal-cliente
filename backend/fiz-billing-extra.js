@@ -6,6 +6,13 @@ const equalEmail=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.trim()!==''&
 const issued=r=>['ISSUED','PAID'].includes(r?.status)&&!!r.number;
 const amount=v=>typeof v==='number'&&Number.isFinite(v)?Math.round(v*100):null;
 const allowedTypes=new Set(['INVOICE','INVOICE_RECEIPT','SIMPLIFIED_INVOICE','RECEIPT','CREDIT_NOTE','DEBIT_NOTE']);
+function sandboxRecipientAllowed(db,to,env=process.env){
+ if(typeof to!=='string'||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))return false;
+ const from=String(env.EMAIL_FROM||'DUIT <info@duit.pt>').trim();
+ const sender=(from.match(/<([^<>]+)>\s*$/)?.[1]||from).trim();
+ if(equalEmail(to,'info@duit.pt')&&equalEmail(sender,to))return true;
+ return !db.prepare("SELECT 1 FROM users WHERE role='client' AND lower(trim(email))=lower(?)").get(to);
+}
 function creditMatches(remote,original,customer,total){
  return remote?.documentType==='CREDIT_NOTE'&&remote.parentInvoiceId===original&&remote.customer?.ref===customer&&
   amount(remote.summary?.total)!==null&&Math.abs(amount(remote.summary.total))===total;
@@ -108,8 +115,9 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   confirm(req);const id=qid(req),{row,c}=await sandboxParent(id),remoteId=req.body.remote_id;
   if(!config().sandboxEmailReady||!fiz.validId(remoteId))throw Error('Configure um destinatário interno FIZ_SANDBOX_EMAIL_TO e a chave Resend.');
   const to=String(env.FIZ_SANDBOX_EMAIL_TO||'').trim();
-  // Never send sandbox attachments to a portal client, even if configured by accident.
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)||db.prepare("SELECT 1 FROM users WHERE role='client' AND lower(trim(email))=lower(?)").get(to))throw Error('Destinatário de teste inválido ou pertencente a um cliente.');
+  // Allow the explicitly confirmed DUIT sender mailbox even if it is in CRM as a client/prospect.
+  // All other registered client addresses remain blocked; never use the quote customer's address.
+  if(!sandboxRecipientAllowed(db,to,env))throw Error('Destinatário de teste inválido ou pertencente a um cliente. Verifique FIZ_SANDBOX_EMAIL_TO.');
   let kind;
   if(row.remote_id===remoteId)kind=JSON.parse(row.snapshot).type;
   else if(db.prepare("SELECT 1 FROM fiz_quote_receipts WHERE quote_id=? AND remote_id=? AND state='ISSUED'").get(id,remoteId))kind='RECEIPT';
@@ -182,3 +190,4 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
 module.exports=register;
 module.exports.shareValid=shareValid;
 module.exports.creditMatches=creditMatches;
+module.exports.sandboxRecipientAllowed=sandboxRecipientAllowed;
