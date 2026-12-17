@@ -60,6 +60,7 @@ test('fluxo manual: preparar, bloquear duplicados, conferir revisão e emitir re
    const result={status:200};await routes[method+' /api/fiz/quotes/:id'+path]({params:{id:'1'},query:{},body},{set(){},status(s){result.status=s;return this;},json(v){result.data=v;}});return result;
   };
   assert.equal((await call('post','/prepare',{type:'INVOICE',cae:'1234'})).status,409);
+  assert.equal((await call('post','/prepare',{type:'INVOICE_RECEIPT',cae:'1234',confirm:true})).status,409);
   assert.equal(creates,0);
   assert.equal((await call('post','/prepare',{type:'INVOICE',cae:'1234',confirm:true})).status,200);
   assert.equal((await call('post','/prepare',{type:'INVOICE',cae:'1234',confirm:true})).status,409);

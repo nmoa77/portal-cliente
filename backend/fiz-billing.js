@@ -128,7 +128,8 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   res.json({...data,config:config(),snapshot,blocker,caes,connectionError,remote,document:publicDoc(doc(id)),receipts:rs.map(publicReceipt)});
  });
  route('post','/api/fiz/quotes/:id/prepare',async(req,res)=>{
-  confirm(req);const id=quoteId(req),data=load(id),snapshot=snapshotOf(data,req.body.type,req.body.cae);
+  confirm(req);if(req.body.type!=='INVOICE')throw Error('Apenas faturas com recibos separados são suportadas.');
+  const id=quoteId(req),data=load(id),snapshot=snapshotOf(data,'INVOICE',req.body.cae);
   const c=await connect('sandbox');
   if(!c.company.cae.includes(snapshot.cae))throw Error('CAE não confirmado no FIZ.');
   if(doc(id))throw Error('Já existe um documento ou tentativa para este orçamento. Consulte o FIZ antes de repetir.');
@@ -149,6 +150,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   const remote=await c.getInvoice(row.remote_id);
   if(!matches(remote,saved,row.customer_id))throw Error('Cliente, documento ou valores não conciliados.');
   if(isIssued(remote)){db.prepare("UPDATE fiz_quote_documents SET state='ISSUED',number=?,error=NULL WHERE quote_id=?").run(remote.number,id);return res.json({ok:true});}
+  if(saved.type!=='INVOICE')throw Error('A emissão de faturas-recibo está desativada.');
   if(row.state!=='DRAFT'||remote.status!=='DRAFT'||!remote.updatedAt||req.body.revision!==remote.updatedAt)throw Error('Estado ou revisão alterados. Consulte novamente o documento.');
   if(!db.prepare("UPDATE fiz_quote_documents SET state='ISSUING' WHERE quote_id=? AND state='DRAFT'").run(id).changes)throw Error('Emissão já iniciada.');
   try{

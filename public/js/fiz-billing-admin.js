@@ -26,20 +26,20 @@
   if(data.blocker)html+=warning(data.blocker);
   if(!config.sandboxReady)html+=warning('Configuração FIZ de teste em falta. Abra Configuração. Nenhum documento real será emitido.');
   if(data.connectionError)html+=warning(data.connectionError);
-  html+='<div class="card" style="margin-bottom:15px"><h3>Fatura / Fatura-recibo · Sandbox</h3><p class="lede">Sem validade fiscal. O FIZ recebe um cliente fictício e serviços de teste com os mesmos valores.</p>';
+  html+='<div class="card" style="margin-bottom:15px"><h3>Fatura · Sandbox</h3><p class="lede">Sem validade fiscal. O FIZ recebe um cliente fictício e serviços de teste com os mesmos valores.</p>';
   if(!d){
-   const paid=data.payments.length===1&&Math.round(Number(data.payments[0].amount)*100)===data.snapshot?.total&&!!data.payments[0].method;
-   html+='<div class="grid g-2"><div class="field"><label>Documento</label><select id="fiz-type"><option value="INVOICE">Fatura</option><option value="INVOICE_RECEIPT" '+(paid?'':'disabled')+'>Fatura-recibo</option></select></div><div class="field"><label>CAE</label><select id="fiz-cae">'+(data.caes||[]).map(c=>'<option>'+safe(c)+'</option>').join('')+'</select></div></div>'+
-   button('prepare','Preparar rascunho de teste','yellow',!valid||!config.sandboxReady||!data.caes.length)+'<p class="lede">A fatura-recibo exige um único pagamento integral registado. Para pagamentos parciais, use fatura e recibos separados.</p>';
+   html+='<div class="grid g-2"><div class="field"><label>Documento</label><p><strong>Fatura</strong></p></div><div class="field"><label>CAE</label><select id="fiz-cae">'+(data.caes||[]).map(c=>'<option>'+safe(c)+'</option>').join('')+'</select></div></div>'+
+   button('prepare','Preparar rascunho de teste','yellow',!valid||!config.sandboxReady||!data.caes.length)+'<p class="lede">Emita a fatura primeiro. Depois emita um recibo por cada pagamento registado.</p>';
   }else{
    html+='<p><strong>'+label(d.snapshot.type)+'</strong> · '+label(d.state)+(d.number?' · '+safe(d.number):'')+'</p>'+
    (d.error?warning(d.error):'')+(d.remote_id?pdf(d.remote_id,'sandbox'):'')+(d.state==='ISSUED'&&d.remote_id?' '+emailButton(d.remote_id):'');
    if(r){
     html+='<p>FIZ: <strong>'+label(r.status)+'</strong> · '+money(r.total)+'</p><p>'+ (r.matches&&r.unchanged?'✓ Valores conciliados e orçamento inalterado':'Emissão bloqueada: valores, cliente ou orçamento divergentes.')+'</p>';
-    if(d.state==='DRAFT'&&r.status==='DRAFT')html+=button('issue','Emitir documento de teste','yellow',!r.matches||!r.unchanged||!r.revision);
+    if(d.state==='DRAFT'&&r.status==='DRAFT')html+=d.snapshot.type==='INVOICE'?button('issue','Emitir fatura de teste','yellow',!r.matches||!r.unchanged||!r.revision):warning('Rascunho antigo de fatura-recibo. A emissão está desativada.');
    }
   }
   html+='</div><div class="card"><h3>Pagamentos e recibos</h3><p class="lede">Cada recibo é uma operação manual, associada a um pagamento já registado no orçamento.</p>';
+  if(!data.payments.length)html+=warning('Ainda não há pagamentos registados neste orçamento. Registe primeiro o pagamento na área de Orçamentos.');
   html+=table(['Data','Meio','Valor','Recibo'],data.payments.map(p=>{
    const receipt=rs.find(x=>x.payment_id===p.id);
    const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED')&&!!p.method;
@@ -131,7 +131,7 @@
      const messages={prepare:'Preparar rascunho de teste no FIZ?',issue:'Emitir este documento exclusivamente na sandbox, sem validade fiscal?',receipt:'Registar este pagamento e emitir o recibo apenas na sandbox?', 'credit-prepare':'Preparar nota de crédito integral de teste? Não efetua reembolso.', 'credit-issue':'Emitir a nota de crédito exclusivamente na sandbox?',email:'Enviar ou reenviar o PDF de teste apenas ao endereço interno configurado?'};
      if(!await window.duitConfirm(messages[action]))return;
      const body={confirm:true};
-     if(action==='prepare'){body.type=main.querySelector('#fiz-type').value;body.cae=main.querySelector('#fiz-cae').value;}
+     if(action==='prepare'){body.type='INVOICE';body.cae=main.querySelector('#fiz-cae').value;}
      if(action==='issue')body.revision=detail?.remote?.revision;
      if(action==='receipt')body.payment_id=Number(b.dataset.payment);
      if(action==='credit-prepare'){body.reasonCode=main.querySelector('#fiz-credit-code').value;body.reason=main.querySelector('#fiz-credit-reason').value.trim();}
