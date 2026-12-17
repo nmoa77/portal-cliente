@@ -1284,6 +1284,15 @@ async function viewCalendar(main) {
     failed:     { background:'#FFE9E9', border:'#F3B7B7', text:'#A21D27', icon:'!', label:'Falhou' },
     cancelled:  { background:'#F1F1F1', border:'#D5D5D5', text:'#666666', icon:'–', label:'Cancelado' }
   };
+  // Mostrar a hora real de agendamento em Portugal, incluindo mudanças de hora.
+  const calendarTime = item => {
+    if (!item.scheduled_at || item.status === 'draft') return '';
+    const date = new Date(item.scheduled_at);
+    if (Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('pt-PT', {
+      timeZone:'Europe/Lisbon', hour:'2-digit', minute:'2-digit', hourCycle:'h23'
+    }).format(date);
+  };
   const metaMini = j => {
     const status = metaStatusColors[j.status] || metaStatusColors.draft;
     const channels = Array.isArray(j.networks) ? j.networks : [];
@@ -1292,11 +1301,13 @@ async function viewCalendar(main) {
     }[network] || network)).join(' + ') || 'Rede por definir';
     const typeLabel = j.kind==='reel'?'Reel':j.kind==='carousel'?'Carrossel':'Post';
     const clientLabel = j.client_company||j.client_name||'Cliente';
+    const time = calendarTime(j);
+    const timeLabel = time ? time+' · ' : '';
     return `<a href="#" onclick="event.preventDefault();event.stopPropagation();openDuitMediaCalendar({publication:${j.id}})" class="cal-post"
       style="display:block;text-decoration:none;background:${status.background};color:${status.text};border:1px solid ${status.border};border-radius:8px;padding:7px;margin-top:5px;"
-      title="${escapeHtml(typeLabel+' · '+clientLabel+' · '+channelLabel+' · '+status.label)}">
+      title="${escapeHtml(timeLabel+typeLabel+' · '+clientLabel+' · '+channelLabel+' · '+status.label)}">
       <span aria-hidden="true" style="font-weight:800;margin-right:3px">${status.icon}</span>
-      ${escapeHtml(typeLabel)} · ${escapeHtml(clientLabel)} · ${escapeHtml(channelLabel)} · ${status.label}
+      ${time ? `<strong style="font-variant-numeric:tabular-nums">${time}</strong> · ` : ''}${escapeHtml(typeLabel)} · ${escapeHtml(clientLabel)} · ${escapeHtml(channelLabel)} · ${status.label}
       ${j.kind==='reel'?' · Story: '+escapeHtml(!(channels||[]).includes('instagram')?'Sem Instagram':
         !j.auto_story?'Não ativada':
         j.auto_story_status==='published'?'Publicada':
@@ -1311,10 +1322,11 @@ async function viewCalendar(main) {
     const border = published ? '#B7E4B8' : '#F0D88A';
     const color = published ? '#1F6B2A' : '#1b1b1b';
     const label = published ? 'Publicado' : s.status === 'scheduled' ? 'Agendado' : s.status === 'ready' ? 'Pronto' : 'Rascunho';
+    const time = calendarTime(s);
     return `<a href="#" onclick="event.preventDefault();event.stopPropagation();openDuitMediaCalendar({story:${s.id}})" class="cal-post"
       style="display:block;text-decoration:none;background:${bg};color:${color};border:1px solid ${border};border-radius:8px;padding:7px;margin-top:5px;"
-      title="Story ${escapeHtml(s.client_company||s.client_name)} · ${label}">
-      ${published ? '✓' : '◉'} Story · ${escapeHtml(s.client_company||s.client_name)} · ${label}
+      title="${time ? time+' · ' : ''}Story ${escapeHtml(s.client_company||s.client_name)} · ${label}">
+      ${published ? '✓' : '◉'} ${time ? `<strong style="font-variant-numeric:tabular-nums">${time}</strong> · ` : ''}Story · ${escapeHtml(s.client_company||s.client_name)} · ${label}
     </a>`;
   };
 
