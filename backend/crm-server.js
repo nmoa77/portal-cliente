@@ -1075,6 +1075,7 @@ require('./prospect-cta-interest')(capturedApp);
 require('./prospect-cta-reply-action')(capturedApp);
 require('./social-prospect-actions')(capturedApp, requireAdmin);
 require('./leads-actions')(capturedApp);
+require('./fiz-billing')(capturedApp);
 require('./site-actions')(capturedApp);
 
 // Prospeção autónoma — rotas admin, histórico e agenda (sem envio de emails).

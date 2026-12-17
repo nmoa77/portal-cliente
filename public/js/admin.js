@@ -90,6 +90,7 @@ function renderShell() {
         alert: s.unreadClientNotes,    alertTitle: `${s.unreadClientNotes || 0} nota(s) novas de cliente` },
     { id: 'calendar',  icon: 'cal',     label: 'Calendário',   alert: s.todayDrafts,            alertTitle: `${s.todayDrafts || 0} post(s) por tratar hoje` },
     { id: 'quotes',    icon: 'quote',   label: 'Orçamentos',   alert: s.unseenQuoteResponses,   alertTitle: `${s.unseenQuoteResponses || 0} resposta(s) de cliente por ver` },
+    { id: 'faturacao', icon: 'quote', label: 'Faturação' },
     { id: 'duit-start', icon: 'sparkle', label: 'DUIT Start', alert: s.unreadDuitStart, alertTitle: `${s.unreadDuitStart || 0} pedido(s) DUIT Start por ler` },
     { id: 'cancels',   icon: 'cancel',  label: 'Cancelamentos',alert: s.pendingCancels,         alertTitle: `${s.pendingCancels || 0} cancelamento(s) pendente(s)` },
     { id: 'support',   icon: 'chat',    label: 'Suporte',      alert: s.unreadAdminTickets,     alertTitle: `${s.unreadAdminTickets || 0} ticket(s) com nova resposta de cliente` },
@@ -192,6 +193,10 @@ async function go(view) {
         throw new Error('Módulo DUIT Start não carregado. DIAGNÓSTICO:\n'+detail);
       }
       await window.duitViewStart();
+    }
+    else if (view === 'faturacao') {
+      if(typeof window.duitViewFizBilling!=='function') throw new Error('Módulo Faturação não carregado.');
+      await window.duitViewFizBilling(main);
     }
     else if (view === 'invoices') await viewInvoices(main);
     else if (view === 'cancels')  await viewCancels(main);
@@ -2024,7 +2029,7 @@ async function viewQuotes(main) {
                 ${q.status==='draft'
                   ?`<button class="btn btn-yellow btn-sm" onclick="sendQuote(${q.id})">Enviar</button>`
                   :`<button class="btn btn-icon" title="Reenviar email" onclick="resendQuote(${q.id})">${svg('arrow')}</button>`}
-                ${q.status==='accepted'?`<button class="btn btn-icon" title="Pagamentos" onclick="openQuotePayments(${q.id})">€</button>`:''}
+                ${q.status==='accepted'?`<button class="btn btn-icon" title="Pagamentos" onclick="openQuotePayments(${q.id})">€</button> <button class="btn btn-ghost btn-sm" onclick="duitOpenFizQuote(${q.id})">Faturar</button>`:''}
                 <button class="btn btn-icon" title="Editar" onclick="openEditQuote(${q.id})">${svg('edit')}</button>
               </td>
             </tr>`;
