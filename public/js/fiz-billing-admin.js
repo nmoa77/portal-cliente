@@ -5,13 +5,13 @@
  const euros=c=>c==null?'—':fmtMoney(c/100);
  const labels={INVOICE:'Fatura',INVOICE_RECEIPT:'Fatura-recibo',RECEIPT:'Recibo',CREDIT_NOTE:'Nota de crédito',DEBIT_NOTE:'Nota de débito',SIMPLIFIED_INVOICE:'Fatura simplificada',DRAFT:'Rascunho',ISSUED:'Emitido',PAID:'Pago',SCHEDULED:'Agendado',CANCELED:'Anulado',PREPARING:'A preparar',REVIEW:'Por reconciliar',ISSUE_REVIEW:'Emissão por confirmar',ISSUING:'A emitir',PAYING:'A registar'};
  const label=v=>safe(labels[v]||v||'—');
- let section='quotes',environment='sandbox',offset=0,search='',scheduleFilter='',selectedQuote=null,requestSeq=0;
+ let section='documents',environment='production',offset=0,search='',scheduleFilter='',selectedQuote=null,requestSeq=0;
  const base='/api/fiz/';
  const pdf=(id,env)=>'<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="/api/fiz/pdf/'+encodeURIComponent(id)+'?environment='+encodeURIComponent(env)+'">PDF</a>';
  const button=(act,txt,cls='ghost',disabled=false,extra='')=>'<button type="button" class="btn btn-'+cls+' btn-sm" data-fiz-action="'+act+'" '+(disabled?'disabled ':'')+extra+'>'+txt+'</button>';
  const warning=txt=>'<div class="card" style="border-left:3px solid #e3a72d;margin-bottom:12px;padding:14px">'+safe(txt)+'</div>';
- const headers=()=>'<div class="page-head"><div><div class="eyebrow">Finanças · FIZ</div><h1>Faturação</h1><p class="lede">Documentos de orçamentos, recibos e avenças existentes no FIZ.</p></div></div>'+
-  '<div class="seg" style="margin-bottom:16px;flex-wrap:wrap">'+[['quotes','Orçamentos'],['documents','Documentos'],['schedules','Subscrições FIZ'],['settings','Configuração']].map(([key,title])=>'<button class="seg-btn '+(section===key?'active':'')+'" data-fiz-action="section" data-key="'+key+'">'+title+'</button>').join('')+'</div>';
+ const headers=()=>section==='quote-detail'?'<div class="page-head"><div><h1>Faturação do orçamento</h1></div></div>':'<div class="page-head"><div><h1>Faturação</h1><p class="lede">Documentos, recibos e avenças existentes no FIZ.</p></div></div>'+
+  '<div class="seg" style="margin-bottom:16px;flex-wrap:wrap">'+[['documents','Documentos'],['schedules','Subscrições FIZ'],['settings','Configuração']].map(([key,title])=>'<button class="seg-btn '+(section===key?'active':'')+'" data-fiz-action="section" data-key="'+key+'">'+title+'</button>').join('')+'</div>';
  const envSelect=()=>'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><label for="fiz-env">Ambiente</label><select id="fiz-env" style="max-width:230px"><option value="sandbox" '+(environment==='sandbox'?'selected':'')+'>Sandbox — teste</option><option value="production" '+(environment==='production'?'selected':'')+'>Real — apenas consulta</option></select></div>';
  const table=(head,rows)=>'<div class="card table-card" style="overflow:auto"><table class="table"><thead><tr>'+head.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'+(rows.length?'':'<div class="empty">Sem registos.</div>')+'</div>';
  const pagination=more=>'<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px">'+button('prev','Anterior','ghost',offset===0)+button('next','Seguinte','ghost',!more)+'</div>';
@@ -70,12 +70,10 @@
    if(section==='settings'){
     const c=await api(base+'settings');
     html='<div class="grid g-2"><div class="card"><h3>Sandbox</h3><p>'+ (c.sandboxReady?'Variáveis configuradas.':'Configuração pendente.')+'</p><p>Variáveis Railway: <code>FIZ_API_KEY</code> (chave de teste própria), <code>FIZ_MODE=sandbox</code>, <code>FIZ_AUTO_INVOICE=false</code>.</p><p><code>FIZ_SANDBOX_EMAIL_TO</code>: endereço interno para PDFs de teste ('+(c.sandboxEmailReady?'configurado':'por configurar')+').</p>'+button('checkSandbox','Testar ligação','yellow',!c.sandboxReady)+'</div><div class="card"><h3>Consulta de documentos reais</h3><p>'+(c.productionReadReady?'Chave de consulta configurada.':'Configuração pendente.')+'</p><p><code>FIZ_READ_API_KEY</code> da conta DUIT. Esta integração só permite leitura em produção.</p><p>Documentos na Área Cliente: '+(c.clientDocumentsEnabled?'ativados, com autorização individual':'desativados')+'. Variável <code>FIZ_CLIENT_DOCUMENTS_ENABLED</code>.</p>'+button('checkProduction','Testar ligação','yellow',!c.productionReadReady)+'</div></div>'+warning('A emissão real e automática está bloqueada. Não cole chaves nesta página.');
-   }else if(section==='quotes'){
-    if(selectedQuote){const [data,extra]=await Promise.all([api(base+'quotes/'+Number(selectedQuote)),api(base+'quotes/'+Number(selectedQuote)+'/extra')]);detail={...data,extra};html=quoteDetail(detail);}
-    else{
-     const rows=(await api('/api/quotes')).filter(q=>q.status==='accepted');
-     html=warning('Emissão exclusivamente manual, em sandbox. Nenhum documento de teste é disponibilizado ao cliente.')+table(['Orçamento','Cliente','Total','Pago',''],rows.map(q=>'<tr><td><strong>'+safe(q.number)+'</strong><div>'+safe(q.title)+'</div></td><td>'+safe(q.client_company||q.client_name)+'</td><td>'+money(q.total)+'</td><td>'+money(q.paid_total)+'</td><td>'+button('quote','Faturar','yellow',false,'data-id="'+Number(q.id)+'"')+'</td></tr>'));
-    }
+   }else if(section==='quote-detail'){
+    if(!selectedQuote)return go('quotes');
+    const [data,extra]=await Promise.all([api(base+'quotes/'+Number(selectedQuote)),api(base+'quotes/'+Number(selectedQuote)+'/extra')]);
+    detail={...data,extra};html=quoteDetail(detail);
    }else{
     const c=await api(base+'settings');
     html=envSelect();
@@ -95,14 +93,13 @@
     }
    }
   }catch(e){html=warning(e.message||'Falha ao carregar o FIZ.')+(section==='documents'||section==='schedules'?envSelect():'');}
-  if(seq!==requestSeq||state.view!=='faturacao')return;
+  if(seq!==requestSeq||state.view!==(section==='quote-detail'?'quote-billing':'faturacao'))return;
   main.innerHTML=headers()+html;
   main.querySelector('#fiz-env')?.addEventListener('change',e=>{environment=e.target.value;offset=0;scheduleFilter='';view(main);});
   main.querySelectorAll('[data-fiz-action]').forEach(b=>b.onclick=async()=>{
    const action=b.dataset.fizAction;
    if(action==='section'){section=b.dataset.key;offset=0;selectedQuote=null;scheduleFilter='';return view(main);}
-   if(action==='backquotes'){selectedQuote=null;return view(main);}
-   if(action==='quote'){selectedQuote=Number(b.dataset.id);return view(main);}
+   if(action==='backquotes'){selectedQuote=null;section='documents';return go('quotes');}
    if(action==='prev'||action==='next'){offset=Math.max(0,offset+(action==='next'?20:-20));return view(main);}
    if(action==='search'){search=main.querySelector('#fiz-search').value.trim();offset=0;return view(main);}
    if(action==='clearSchedule'){scheduleFilter='';offset=0;return view(main);}
@@ -152,6 +149,7 @@
    finally{b.disabled=false;}
   });
  }
- window.duitViewFizBilling=view;
- window.duitOpenFizQuote=id=>{section='quotes';selectedQuote=Number(id);go('faturacao');};
+ window.duitViewFizBilling=main=>{if(section==='quote-detail'){section='documents';selectedQuote=null;offset=0;scheduleFilter='';}return view(main);};
+ window.duitViewFizQuote=main=>{if(!selectedQuote)return go('quotes');section='quote-detail';return view(main);};
+ window.duitOpenFizQuote=id=>{selectedQuote=Number(id);section='quote-detail';go('quote-billing');};
 })();

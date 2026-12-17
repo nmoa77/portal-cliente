@@ -133,7 +133,7 @@ function renderShell() {
 
 function setActive() {
   document.querySelectorAll('.nav-item').forEach(b => {
-    b.classList.toggle('active', b.dataset.view === state.view || (b.dataset.view === 'duit-media' && state.view === 'duit-media-stories'));
+    b.classList.toggle('active', b.dataset.view === state.view || (b.dataset.view === 'duit-media' && state.view === 'duit-media-stories') || (b.dataset.view === 'quotes' && state.view === 'quote-billing'));
   });
 }
 
@@ -169,6 +169,7 @@ async function go(view) {
     else if (view === 'duit-media') await viewDuitMedia(main);
     else if (view === 'duit-media-stories') await viewDuitMediaStories(main);
     else if (view === 'quotes')   await viewQuotes(main);
+    else if (view === 'quote-billing') { if(typeof window.duitViewFizQuote!=='function') throw new Error('Módulo Faturação não carregado.'); await window.duitViewFizQuote(main); }
     else if (view === 'duit-start') {
       if(typeof window.duitViewStart!=='function'){
         const diag={
