@@ -5,7 +5,7 @@
  const euros=c=>c==null?'—':fmtMoney(c/100);
  const labels={INVOICE:'Fatura',INVOICE_RECEIPT:'Fatura-recibo',RECEIPT:'Recibo',CREDIT_NOTE:'Nota de crédito',DEBIT_NOTE:'Nota de débito',SIMPLIFIED_INVOICE:'Fatura simplificada',DRAFT:'Rascunho',ISSUED:'Emitido',PAID:'Pago',SCHEDULED:'Agendado',CANCELED:'Anulado',PREPARING:'A preparar',REVIEW:'Por reconciliar',ISSUE_REVIEW:'Emissão por confirmar',ISSUING:'A emitir',PAYING:'A registar'};
  const label=v=>safe(labels[v]||v||'—');
- let section='documents',environment='production',offset=0,search='',scheduleFilter='',selectedQuote=null,requestSeq=0;
+ let section='documents',environment='production',offset=0,search='',scheduleFilter='',selectedQuote=null,selectedInvoice=null,requestSeq=0;
  const base='/api/fiz/';
  const pdf=(id,env)=>'<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="/api/fiz/pdf/'+encodeURIComponent(id)+'?environment='+encodeURIComponent(env)+'">PDF</a>';
  const button=(act,txt,cls='ghost',disabled=false,extra='')=>'<button type="button" class="btn btn-'+cls+' btn-sm" data-fiz-action="'+act+'" '+(disabled?'disabled ':'')+extra+'>'+txt+'</button>';
@@ -23,31 +23,37 @@
   let html='<div style="margin-bottom:14px">'+button('backquotes','‹ Orçamentos')+'</div>'+
    '<div class="card" style="margin-bottom:15px"><div class="eyebrow">Orçamento '+safe(q.number)+'</div><h2>'+safe(q.title)+'</h2><p>'+safe(q.company||q.name)+'</p>'+table(['Serviço','Valor sem IVA'],rows)+
    '<div style="display:flex;flex-wrap:wrap;gap:24px;padding-top:16px"><div>Base <strong>'+euros(data.snapshot?.net)+'</strong></div><div>IVA <strong>'+euros(data.snapshot?.tax)+'</strong></div><div>Total <strong>'+euros(data.snapshot?.total)+'</strong></div></div></div>';
+  html+='<div class="card" style="margin-bottom:15px"><div style="display:flex;flex-wrap:wrap;gap:24px;padding-bottom:12px"><div>Já faturado <strong>'+euros(data.billed)+'</strong></div><div>Em preparação <strong>'+euros(data.reserved)+'</strong></div><div>Por faturar <strong>'+euros(data.remaining)+'</strong></div></div>'+
+   table(['Fatura','Valor','Estado',''],(data.documents||[]).map(x=>'<tr><td>'+safe(x.number||'Rascunho')+'</td><td>'+euros(x.snapshot.total)+'</td><td>'+label(x.state)+'</td><td>'+button('invoice','Consultar','ghost',x.id===d?.id,'data-id="'+Number(x.id)+'"')+'</td></tr>'))+
+   button('newInvoice','Nova fatura','yellow',!data.remaining||!!data.reserved||!valid||!config.sandboxReady)+'</div>';
+  if(data.reserved)html+=warning('O valor de rascunhos e tentativas pendentes está reservado. Conclua a fatura antes de criar outra.');
   if(data.blocker)html+=warning(data.blocker);
   if(!config.sandboxReady)html+=warning('Configuração FIZ de teste em falta. Abra Configuração. Nenhum documento real será emitido.');
   if(data.connectionError)html+=warning(data.connectionError);
   html+='<div class="card" style="margin-bottom:15px"><h3>Fatura · Sandbox</h3><p class="lede">Sem validade fiscal. O FIZ recebe um cliente fictício e serviços de teste com os mesmos valores.</p>';
   if(!d){
-   html+='<div class="grid g-2"><div class="field"><label>Documento</label><p><strong>Fatura</strong></p></div><div class="field"><label>CAE</label><select id="fiz-cae">'+(data.caes||[]).map(c=>'<option>'+safe(c)+'</option>').join('')+'</select></div></div>'+
-   button('prepare','Preparar rascunho de teste','yellow',!valid||!config.sandboxReady||!data.caes.length)+'<p class="lede">Emita a fatura primeiro. Depois emita um recibo por cada pagamento registado.</p>';
+   html+='<div class="grid g-2"><div class="field"><label>Valor final com IVA</label><input id="fiz-gross" type="number" step="0.01" min="0.01" max="'+(data.remaining/100).toFixed(2)+'" value="'+(data.remaining/100).toFixed(2)+'"><p id="fiz-gross-preview" class="lede"></p></div><div class="field"><label>CAE</label><select id="fiz-cae">'+(data.caes||[]).map(c=>'<option>'+safe(c)+'</option>').join('')+'</select></div></div>'+
+   button('prepare','Preparar rascunho de teste','yellow',!valid||!config.sandboxReady||!data.caes.length||!data.remaining||!!data.reserved)+'<p class="lede">Emita a fatura primeiro. Depois emita um recibo por cada pagamento registado.</p>';
   }else{
-   html+='<p><strong>'+label(d.snapshot.type)+'</strong> · '+label(d.state)+(d.number?' · '+safe(d.number):'')+'</p>'+
+   html+='<p>Base '+euros(d.snapshot.net)+' · IVA '+euros(d.snapshot.tax)+' · Total <strong>'+euros(d.snapshot.total)+'</strong></p><p><strong>'+label(d.snapshot.type)+'</strong> · '+label(d.state)+(d.number?' · '+safe(d.number):'')+'</p>'+
    (d.error?warning(d.error):'')+(d.remote_id?pdf(d.remote_id,'sandbox'):'')+(d.state==='ISSUED'&&d.remote_id?' '+emailButton(d.remote_id):'');
    if(r){
     html+='<p>FIZ: <strong>'+label(r.status)+'</strong> · '+money(r.total)+'</p><p>'+ (r.matches&&r.unchanged?'✓ Valores conciliados e orçamento inalterado':'Emissão bloqueada: valores, cliente ou orçamento divergentes.')+'</p>';
     if(d.state==='DRAFT'&&r.status==='DRAFT')html+=d.snapshot.type==='INVOICE'?button('issue','Emitir fatura de teste','yellow',!r.matches||!r.unchanged||!r.revision):warning('Rascunho antigo de fatura-recibo. A emissão está desativada.');
    }
   }
-  html+='</div><div class="card"><h3>Pagamentos e recibos</h3><p class="lede">Cada recibo é uma operação manual, associada a um pagamento já registado no orçamento.</p>';
+  html+='</div>';
+  if(d){html+='<div class="card"><h3>Pagamentos e recibos</h3><p class="lede">Cada recibo é associado a um pagamento registado. Pode distribuir um pagamento entre várias faturas, até ao saldo disponível. Apenas um recibo por pagamento em cada fatura.</p>';
   if(!data.payments.length)html+=warning('Ainda não há pagamentos registados neste orçamento. Registe primeiro o pagamento na área de Orçamentos.');
   const paymentMethods=data.paymentMethods||{};
-  html+=table(['Data','Meio','Valor','Recibo'],data.payments.map(p=>{
+  html+=table(['Data','Meio','Pagamento','Valor do recibo','Recibo'],data.payments.map(p=>{
    const receipt=rs.find(x=>x.payment_id===p.id);
    const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED');
+   const max=Math.min(p.available_cents||0,Math.max(0,d.snapshot.total-data.paid));
    const known=Object.hasOwn(paymentMethods,p.method);
    const method=receipt?safe(Object.keys(paymentMethods).find(k=>paymentMethods[k]===receipt.snapshot?.method)||p.method||'—'):known?safe(p.method):'<select id="fiz-method-'+Number(p.id)+'" aria-label="Meio de pagamento do recibo de teste"><option value="">Escolher meio de pagamento</option>'+Object.keys(paymentMethods).map(m=>'<option>'+safe(m)+'</option>').join('')+'</select>';
-   return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+method+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox')+(receipt.state==='ISSUED'?' '+emailButton(receipt.remote_id):''):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
-  }))+ '</div>';
+   return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+method+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?euros(receipt.snapshot.cents):max>0?'<input type="number" min="0.01" step="0.01" max="'+(max/100).toFixed(2)+'" value="'+(max/100).toFixed(2)+'" id="fiz-receipt-'+Number(p.id)+'" aria-label="Valor do recibo">':'—')+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox')+(receipt.state==='ISSUED'?' '+emailButton(receipt.remote_id):''):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can||!max,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
+  }))+ '</div>';}
   if(d?.state==='ISSUED'){
    html+='<div class="card" style="margin-top:15px"><h3>Nota de crédito integral · Sandbox</h3><p class="lede">Ação de teste. Não efetua reembolsos nem altera pagamentos comerciais.</p>';
    if(!note){
@@ -72,7 +78,9 @@
     html='<div class="grid g-2"><div class="card"><h3>Sandbox</h3><p>'+ (c.sandboxReady?'Variáveis configuradas.':'Configuração pendente.')+'</p><p>Variáveis Railway: <code>FIZ_API_KEY</code> (chave de teste própria), <code>FIZ_MODE=sandbox</code>, <code>FIZ_AUTO_INVOICE=false</code>.</p><p><code>FIZ_SANDBOX_EMAIL_TO</code>: endereço interno para PDFs de teste ('+(c.sandboxEmailReady?'configurado':'por configurar')+').</p>'+button('checkSandbox','Testar ligação','yellow',!c.sandboxReady)+'</div><div class="card"><h3>Consulta de documentos reais</h3><p>'+(c.productionReadReady?'Chave de consulta configurada.':'Configuração pendente.')+'</p><p><code>FIZ_READ_API_KEY</code> da conta DUIT. Esta integração só permite leitura em produção.</p><p>Documentos na Área Cliente: '+(c.clientDocumentsEnabled?'ativados, com autorização individual':'desativados')+'. Variável <code>FIZ_CLIENT_DOCUMENTS_ENABLED</code>.</p>'+button('checkProduction','Testar ligação','yellow',!c.productionReadReady)+'</div></div>'+warning('A emissão real e automática está bloqueada. Não cole chaves nesta página.');
    }else if(section==='quote-detail'){
     if(!selectedQuote)return go('quotes');
-    const [data,extra]=await Promise.all([api(base+'quotes/'+Number(selectedQuote)),api(base+'quotes/'+Number(selectedQuote)+'/extra')]);
+    const path=base+'quotes/'+Number(selectedQuote);
+    const data=await api(path+(selectedInvoice!=null?'?invoice_id='+encodeURIComponent(selectedInvoice):''));
+    const extra=await api(path+'/extra?invoice_id='+encodeURIComponent(data.document?.id||'new'));
     detail={...data,extra};html=quoteDetail(detail);
    }else{
     const c=await api(base+'settings');
@@ -95,11 +103,20 @@
   }catch(e){html=warning(e.message||'Falha ao carregar o FIZ.')+(section==='documents'||section==='schedules'?envSelect():'');}
   if(seq!==requestSeq||state.view!==(section==='quote-detail'?'quote-billing':'faturacao'))return;
   main.innerHTML=headers()+html;
+  const grossInput=main.querySelector('#fiz-gross');
+  if(grossInput){
+   const refreshGross=()=>{const v=Math.round(Number(grossInput.value)*100),net=Math.round(v*100/123);
+    const p=main.querySelector('#fiz-gross-preview');if(p)p.textContent=Number.isSafeInteger(v)&&v>0?'Base '+euros(net)+' · IVA '+euros(v-net)+' · Saldo após fatura '+euros(Math.max(0,detail.remaining-v)):'Introduza o valor final.';
+   };
+   grossInput.addEventListener('input',refreshGross);refreshGross();
+  }
   main.querySelector('#fiz-env')?.addEventListener('change',e=>{environment=e.target.value;offset=0;scheduleFilter='';view(main);});
   main.querySelectorAll('[data-fiz-action]').forEach(b=>b.onclick=async()=>{
    const action=b.dataset.fizAction;
    if(action==='section'){section=b.dataset.key;offset=0;selectedQuote=null;scheduleFilter='';return view(main);}
-   if(action==='backquotes'){selectedQuote=null;section='documents';return go('quotes');}
+   if(action==='backquotes'){selectedQuote=null;selectedInvoice=null;section='documents';return go('quotes');}
+   if(action==='newInvoice'){selectedInvoice='new';return view(main);}
+   if(action==='invoice'){selectedInvoice=Number(b.dataset.id);return view(main);}
    if(action==='prev'||action==='next'){offset=Math.max(0,offset+(action==='next'?20:-20));return view(main);}
    if(action==='search'){search=main.querySelector('#fiz-search').value.trim();offset=0;return view(main);}
    if(action==='clearSchedule'){scheduleFilter='';offset=0;return view(main);}
@@ -130,11 +147,22 @@
     }else if(['prepare','issue','receipt','credit-prepare','credit-issue','email'].includes(action)){
      const messages={prepare:'Preparar rascunho de teste no FIZ?',issue:'Emitir este documento exclusivamente na sandbox, sem validade fiscal?',receipt:'Registar este pagamento e emitir o recibo apenas na sandbox?', 'credit-prepare':'Preparar nota de crédito integral de teste? Não efetua reembolso.', 'credit-issue':'Emitir a nota de crédito exclusivamente na sandbox?',email:'Enviar ou reenviar o PDF de teste apenas ao endereço interno configurado?'};
      const body={confirm:true};
+     if(detail?.document)body.invoice_id=detail.document.id;
+     if(action==='prepare'){
+      const input=main.querySelector('#fiz-gross');
+      body.gross_cents=Math.round(Number(input?.value)*100);
+      if(!input?.value||!Number.isSafeInteger(body.gross_cents)||body.gross_cents<=0||body.gross_cents>detail.remaining)throw Error('Indique um valor final válido até '+euros(detail.remaining)+'.');
+      messages.prepare='Preparar fatura de teste de '+euros(body.gross_cents)+' (IVA incluído)?';
+     }
      if(action==='receipt'){
       body.payment_id=Number(b.dataset.payment);
       const selector=main.querySelector('#fiz-method-'+body.payment_id);
       if(selector&&!selector.value){toast('Escolha primeiro o meio de pagamento.','cancel');selector.focus();return;}
-      if(selector){body.payment_method=selector.value;messages.receipt='Emitir recibo de teste com o meio de pagamento '+selector.value+'?';}
+      if(selector)body.payment_method=selector.value;
+      const amount=main.querySelector('#fiz-receipt-'+body.payment_id);
+      body.receipt_cents=Math.round(Number(amount?.value)*100);
+      if(!amount?.value||!Number.isSafeInteger(body.receipt_cents)||body.receipt_cents<=0||body.receipt_cents>Math.round(Number(amount.max)*100))throw Error('Valor de recibo inválido.');
+      messages.receipt='Emitir recibo de teste de '+euros(body.receipt_cents)+(selector?' por '+selector.value:'')+'?';
      }
      if(!await window.duitConfirm(messages[action]))return;
      if(action==='prepare'){body.type='INVOICE';body.cae=main.querySelector('#fiz-cae').value;}
@@ -142,7 +170,8 @@
      if(action==='credit-prepare'){body.reasonCode=main.querySelector('#fiz-credit-code').value;body.reason=main.querySelector('#fiz-credit-reason').value.trim();}
      if(action==='credit-issue')body.revision=detail?.extra?.remote?.revision;
      if(action==='email')body.remote_id=b.dataset.remote;
-     await api(base+'quotes/'+Number(selectedQuote)+'/'+action,{method:'POST',body});
+     const result=await api(base+'quotes/'+Number(selectedQuote)+'/'+action,{method:'POST',body});
+     if(action==='prepare'&&result.invoice_id)selectedInvoice=result.invoice_id;
     }
     toast('Operação concluída.','check');await view(main);
    }catch(e){toast(e.message,'cancel');await view(main);}
@@ -151,5 +180,5 @@
  }
  window.duitViewFizBilling=main=>{if(section==='quote-detail'){section='documents';selectedQuote=null;offset=0;scheduleFilter='';}return view(main);};
  window.duitViewFizQuote=main=>{if(!selectedQuote)return go('quotes');section='quote-detail';return view(main);};
- window.duitOpenFizQuote=id=>{selectedQuote=Number(id);section='quote-detail';go('quote-billing');};
+ window.duitOpenFizQuote=id=>{selectedQuote=Number(id);selectedInvoice=null;section='quote-detail';go('quote-billing');};
 })();

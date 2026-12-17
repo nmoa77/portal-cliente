@@ -28,6 +28,11 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   reason_code TEXT NOT NULL,reason TEXT NOT NULL,state TEXT NOT NULL,remote_id TEXT UNIQUE,number TEXT,error TEXT,
   created_at TEXT DEFAULT(datetime('now')),updated_at TEXT DEFAULT(datetime('now'))
  );
+ CREATE TABLE IF NOT EXISTS fiz_invoice_credits(
+  invoice_id INTEGER PRIMARY KEY,attempt TEXT NOT NULL UNIQUE,parent_id TEXT NOT NULL,
+  reason_code TEXT NOT NULL,reason TEXT NOT NULL,state TEXT NOT NULL,remote_id TEXT UNIQUE,number TEXT,error TEXT,
+  created_at TEXT DEFAULT(datetime('now')),updated_at TEXT DEFAULT(datetime('now'))
+ );
  CREATE TABLE IF NOT EXISTS fiz_document_emails(
   id INTEGER PRIMARY KEY AUTOINCREMENT,quote_id INTEGER NOT NULL,remote_id TEXT NOT NULL,kind TEXT NOT NULL,
   attempt TEXT NOT NULL UNIQUE,recipient TEXT NOT NULL,state TEXT NOT NULL,provider_id TEXT,error TEXT,
@@ -40,22 +45,32 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  );
  CREATE INDEX IF NOT EXISTS fiz_share_user_idx ON fiz_client_document_shares(user_id,company_id);
  `);
+ if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_invoices'").get())db.exec(`
+ INSERT OR IGNORE INTO fiz_invoice_credits(invoice_id,attempt,parent_id,reason_code,reason,state,remote_id,number,error,created_at,updated_at)
+ SELECT i.id,c.attempt,c.parent_id,c.reason_code,c.reason,c.state,c.remote_id,c.number,c.error,c.created_at,c.updated_at
+ FROM fiz_quote_credits c JOIN fiz_invoices i ON i.quote_id=c.quote_id AND i.remote_id=c.parent_id;
+ `);
  const route=(method,path,auth,handler)=>app[method](path,auth,async(req,res)=>{
   res.set('Cache-Control','no-store');
   try{await handler(req,res);}catch(e){res.status(e.status||409).json({error:String(e.message||'Erro na faturação.').slice(0,240)});}
  });
  const qid=req=>{const n=Number(req.params.id);if(!Number.isSafeInteger(n)||n<=0)throw Error('Orçamento inválido.');return n;};
  const confirm=req=>{if(req.body?.confirm!==true)throw Error('Confirme explicitamente a operação.');};
- const invoice=id=>db.prepare('SELECT * FROM fiz_quote_documents WHERE quote_id=?').get(id);
- const credit=id=>db.prepare('SELECT * FROM fiz_quote_credits WHERE quote_id=?').get(id);
+ const invoice=(quoteId,invoiceId)=>{
+  const rows=db.prepare('SELECT * FROM fiz_invoices WHERE quote_id=? ORDER BY id').all(quoteId);
+  if(invoiceId==='new')return null;
+  if(invoiceId==null||invoiceId==='')return rows.length===1?rows[0]:null;
+  return rows.find(x=>x.id===Number(invoiceId))||null;
+ };
+ const credit=id=>id==null?null:db.prepare('SELECT * FROM fiz_invoice_credits WHERE invoice_id=?').get(id);
  const ensureCompany=(c,row)=>{if(row.company_id!==c.company.id)throw Error('Empresa FIZ de teste diferente.');};
  const ownedClient=id=>db.prepare("SELECT id,name,company,email FROM users WHERE id=? AND role='client' AND is_active=1 AND COALESCE(is_prospect,0)=0 AND parent_user_id IS NULL AND COALESCE(is_account_owner,1)=1").get(id);
  const currentClient=req=>{const c=req.user?.role==='client'&&ownedClient(req.user.id);if(!c){const e=Error('Apenas o proprietário da conta pode consultar estes documentos.');e.status=403;throw e;}return c;};
  const sharingEnabled=()=>{if(!config().clientDocumentsEnabled)throw Error('Disponibilização de documentos reais aos clientes desativada.');};
  const selectShare=(companyId,remoteId)=>db.prepare('SELECT * FROM fiz_client_document_shares WHERE company_id=? AND remote_id=?').get(companyId,remoteId);
  const canShare=remote=>issued(remote)&&allowedTypes.has(remote.documentType)&&fiz.validId(remote.customer?.ref)&&typeof remote.customer?.data?.email==='string'&&remote.customer.data.email.trim();
- async function sandboxParent(id){
-  const row=invoice(id);
+ async function sandboxParent(id,invoiceId){
+  const row=invoice(id,invoiceId);
   if(!row?.remote_id||row.state!=='ISSUED')throw Error('Emita primeiro o documento de teste.');
   const c=await connect('sandbox');ensureCompany(c,row);
   const remote=await c.getInvoice(row.remote_id),snap=JSON.parse(row.snapshot);
@@ -63,56 +78,56 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   return {row,c,remote,snap};
  }
  route('get','/api/fiz/quotes/:id/extra',requireAdmin,async(req,res)=>{
-  const id=qid(req),d=invoice(id),note=credit(id);
+  const id=qid(req),d=invoice(id,req.query.invoice_id),note=credit(d?.id);
   let remote=null,error='';
   if(note?.remote_id&&d&&config().sandboxReady){
    try{
     const c=await connect('sandbox');ensureCompany(c,d);
     const r=await c.getInvoice(note.remote_id),ok=creditMatches(r,note.parent_id,d.customer_id,JSON.parse(d.snapshot).total);
-    if(ok&&issued(r)&&note.state!=='ISSUED')db.prepare("UPDATE fiz_quote_credits SET state='ISSUED',number=?,error=NULL WHERE quote_id=?").run(r.number,id);
+    if(ok&&issued(r)&&note.state!=='ISSUED')db.prepare("UPDATE fiz_invoice_credits SET state='ISSUED',number=?,error=NULL WHERE invoice_id=?").run(r.number,d.id);
     remote={status:r.status,number:r.number,total:r.summary?.total,revision:r.updatedAt,matches:ok};
    }catch(e){error=e.message;}
   }
-  const fresh=credit(id);
+  const fresh=credit(d?.id);
   res.json({credit:fresh?{...fresh,attempt:undefined}:null,remote,error,
    emails:db.prepare('SELECT id,remote_id,kind,recipient,state,provider_id,error,created_at FROM fiz_document_emails WHERE quote_id=? ORDER BY id DESC LIMIT 50').all(id)});
  });
  route('post','/api/fiz/quotes/:id/credit-prepare',requireAdmin,async(req,res)=>{
-  confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id);
+  confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id,req.body.invoice_id);
   const reasonCode=req.body.reasonCode,reason=String(req.body.reason||'').trim();
   if(!['RETURN_GOODS_SERVICES','OPERATION_CANCELLATION'].includes(reasonCode)||!reason||reason.length>500)throw Error('Indique um motivo de teste válido.');
-  if(credit(id))throw Error('Já existe uma nota de crédito ou tentativa para este documento.');
+  if(credit(row.id))throw Error('Já existe uma nota de crédito ou tentativa para este documento.');
   const attempt=randomUUID();
   db.transaction(()=>{
-   if(db.prepare("SELECT 1 FROM fiz_quote_receipts WHERE quote_id=? AND state<>'ISSUED'").get(id))throw Error('Existe um recibo por reconciliar.');
-   db.prepare("INSERT INTO fiz_quote_credits(quote_id,attempt,parent_id,reason_code,reason,state) VALUES(?,?,?,?,?,'PREPARING')").run(id,attempt,row.remote_id,reasonCode,reason);
+   if(db.prepare("SELECT 1 FROM fiz_invoice_receipts WHERE invoice_id=? AND state<>'ISSUED'").get(row.id))throw Error('Existe um recibo por reconciliar.');
+   db.prepare("INSERT INTO fiz_invoice_credits(invoice_id,attempt,parent_id,reason_code,reason,state) VALUES(?,?,?,?,?,'PREPARING')").run(row.id,attempt,row.remote_id,reasonCode,reason);
   })();
   try{
    // Do not send customer or order details to sandbox. The explanation is retained locally.
    const r=await c.credit(row.remote_id,reasonCode,'Nota de crédito integral de teste DUIT',attempt);
    if(!fiz.validId(r?.id)||r.documentType!=='CREDIT_NOTE')throw Error('Rascunho por confirmar.');
-   db.prepare("UPDATE fiz_quote_credits SET state='DRAFT',remote_id=?,updated_at=datetime('now') WHERE quote_id=?").run(r.id,id);
+   db.prepare("UPDATE fiz_invoice_credits SET state='DRAFT',remote_id=?,updated_at=datetime('now') WHERE invoice_id=?").run(r.id,row.id);
    res.json({ok:true});
-  }catch(e){db.prepare("UPDATE fiz_quote_credits SET state='REVIEW',error='Confirme no FIZ antes de repetir.' WHERE quote_id=?").run(id);throw e;}
+  }catch(e){db.prepare("UPDATE fiz_invoice_credits SET state='REVIEW',error='Confirme no FIZ antes de repetir.' WHERE invoice_id=?").run(row.id);throw e;}
  });
  route('post','/api/fiz/quotes/:id/credit-issue',requireAdmin,async(req,res)=>{
-  confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id),note=credit(id);
+  confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id,req.body.invoice_id),note=credit(row.id);
   if(!note?.remote_id||note.parent_id!==row.remote_id)throw Error('Prepare a nota de crédito primeiro.');
   const r=await c.getInvoice(note.remote_id);
   if(!creditMatches(r,row.remote_id,row.customer_id,snap.total))throw Error('Nota de crédito não conciliada.');
-  if(issued(r)){db.prepare("UPDATE fiz_quote_credits SET state='ISSUED',number=?,error=NULL WHERE quote_id=?").run(r.number,id);return res.json({ok:true});}
+  if(issued(r)){db.prepare("UPDATE fiz_invoice_credits SET state='ISSUED',number=?,error=NULL WHERE invoice_id=?").run(r.number,row.id);return res.json({ok:true});}
   if(note.state!=='DRAFT'||r.status!=='DRAFT'||!r.updatedAt||r.updatedAt!==req.body.revision)throw Error('Revisão alterada; consulte novamente.');
-  if(!db.prepare("UPDATE fiz_quote_credits SET state='ISSUING' WHERE quote_id=? AND state='DRAFT'").run(id).changes)throw Error('Emissão já iniciada.');
+  if(!db.prepare("UPDATE fiz_invoice_credits SET state='ISSUING' WHERE invoice_id=? AND state='DRAFT'").run(row.id).changes)throw Error('Emissão já iniciada.');
   try{
    await c.issue(note.remote_id,r.updatedAt,note.attempt);
    const result=await c.getInvoice(note.remote_id);
    if(!issued(result)||!creditMatches(result,row.remote_id,row.customer_id,snap.total))throw Error('Emissão por confirmar.');
-   db.prepare("UPDATE fiz_quote_credits SET state='ISSUED',number=?,error=NULL,updated_at=datetime('now') WHERE quote_id=?").run(result.number,id);
+   db.prepare("UPDATE fiz_invoice_credits SET state='ISSUED',number=?,error=NULL,updated_at=datetime('now') WHERE invoice_id=?").run(result.number,row.id);
    res.json({ok:true});
-  }catch(e){db.prepare("UPDATE fiz_quote_credits SET state='ISSUE_REVIEW',error='Confirme no FIZ antes de repetir.' WHERE quote_id=?").run(id);throw e;}
+  }catch(e){db.prepare("UPDATE fiz_invoice_credits SET state='ISSUE_REVIEW',error='Confirme no FIZ antes de repetir.' WHERE invoice_id=?").run(row.id);throw e;}
  });
  route('post','/api/fiz/quotes/:id/email',requireAdmin,async(req,res)=>{
-  confirm(req);const id=qid(req),{row,c}=await sandboxParent(id),remoteId=req.body.remote_id;
+  confirm(req);const id=qid(req),{row,c}=await sandboxParent(id,req.body.invoice_id),remoteId=req.body.remote_id;
   if(!config().sandboxEmailReady||!fiz.validId(remoteId))throw Error('Configure um destinatário interno FIZ_SANDBOX_EMAIL_TO e a chave Resend.');
   const to=String(env.FIZ_SANDBOX_EMAIL_TO||'').trim();
   // Allow the explicitly confirmed DUIT sender mailbox even if it is in CRM as a client/prospect.
@@ -120,8 +135,8 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(!sandboxRecipientAllowed(db,to,env))throw Error('Destinatário de teste inválido ou pertencente a um cliente. Verifique FIZ_SANDBOX_EMAIL_TO.');
   let kind;
   if(row.remote_id===remoteId)kind=JSON.parse(row.snapshot).type;
-  else if(db.prepare("SELECT 1 FROM fiz_quote_receipts WHERE quote_id=? AND remote_id=? AND state='ISSUED'").get(id,remoteId))kind='RECEIPT';
-  else if(db.prepare("SELECT 1 FROM fiz_quote_credits WHERE quote_id=? AND remote_id=? AND state='ISSUED'").get(id,remoteId))kind='CREDIT_NOTE';
+  else if(db.prepare("SELECT 1 FROM fiz_invoice_receipts WHERE invoice_id=? AND remote_id=? AND state='ISSUED'").get(row.id,remoteId))kind='RECEIPT';
+  else if(db.prepare("SELECT 1 FROM fiz_invoice_credits WHERE invoice_id=? AND remote_id=? AND state='ISSUED'").get(row.id,remoteId))kind='CREDIT_NOTE';
   else throw Error('Documento de teste não associado a este orçamento.');
   const remote=await c.getInvoice(remoteId);
   if(!issued(remote)||remote.documentType!==kind||remote.customer?.ref!==row.customer_id||

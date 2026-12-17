@@ -82,3 +82,62 @@ test('fluxo manual: preparar, bloquear duplicados, conferir revisão e emitir re
   assert.equal((await call('get','')).data.receipts.length,2);
  }finally{db.close();}
 });
+test('partial invoices reserve gross total and allocate one payment across invoices without double-counting',async()=>{
+ const db=new Database(':memory:');
+ try{
+  db.exec(`
+   CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,company TEXT);
+   CREATE TABLE quotes(id INTEGER PRIMARY KEY,user_id INTEGER,number TEXT,title TEXT,status TEXT);
+   CREATE TABLE quote_items(id INTEGER PRIMARY KEY,quote_id INTEGER,label TEXT,amount REAL);
+   CREATE TABLE quote_payments(id INTEGER PRIMARY KEY,quote_id INTEGER,amount REAL,paid_at TEXT,method TEXT);
+   CREATE TABLE subscriptions(id INTEGER PRIMARY KEY,user_id INTEGER,name TEXT,status TEXT);
+   INSERT INTO users VALUES(1,'Cliente teste','Empresa teste');
+   INSERT INTO quotes VALUES(1,1,'ORC-1','Design','accepted'),(2,1,'ORC-2','Design','accepted');
+   INSERT INTO quote_items VALUES(1,1,'Design',1000),(2,2,'Design',1000);
+   INSERT INTO quote_payments VALUES(1,1,1230,'2026-12-17','Transferência');
+  `);
+  const routes={},app=Object.fromEntries(['get','post'].map(m=>[m,(path,...h)=>routes[m+' '+path]=h.at(-1)]));
+  const remote=new Map();let seq=0,rc=0;
+  const client={company:{id:'s1',cae:['1234']},environment:'sandbox',
+   createDraft:async(s)=>{const id='i'+(++seq);remote.set(id,{id,documentType:s.type,customer:{ref:'cust1'},notes:s.ref,summary:{amountWithoutTax:s.net/100,taxAmount:s.tax/100,total:s.total/100},status:'DRAFT',updatedAt:'rev',payments:[]});return {id,customerId:'cust1'};},
+   getInvoice:async id=>remote.get(id),
+   issue:async id=>{const r=remote.get(id);r.status='ISSUED';r.number='FT-'+id;},
+   pay:async(id,p)=>{const r=remote.get(id);r.payments.push({amount:p.cents/100});if(r.payments.reduce((n,x)=>n+x.amount,0)===r.summary.total)r.status='PAID';const receipt={id:'r'+(++rc),documentType:'RECEIPT',parentInvoiceId:id,number:'RG-'+rc,summary:{total:p.cents/100}};remote.set(receipt.id,receipt);return {receipt};}
+  };
+  register(app,{db,requireAdmin:()=>{},connect:async()=>client,config:()=>({sandboxReady:true})});
+  const call=async(method,path,body={},query={},quote='1')=>{const out={status:200};await routes[method+' /api/fiz/quotes/:id'+path]({params:{id:quote},query,body},{set(){},status(s){out.status=s;return this;},json(v){out.data=v;}});return out;};
+  const prep=gross=>call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:gross});
+  const first=await prep(50000);assert.equal(first.status,200);const a=first.data.invoice_id;
+  assert.equal((await prep(10000)).status,409);
+  let view=(await call('get','',{}, {invoice_id:a})).data;
+  assert.equal(view.remaining,73000);assert.equal(view.reserved,50000);assert.equal(view.billed,0);
+  assert.equal(view.document.snapshot.net,40650);assert.equal(view.document.snapshot.tax,9350);assert.equal(view.document.snapshot.total,50000);
+  assert.equal((await call('post','/issue',{confirm:true,invoice_id:a,revision:'rev'}, {},'2')).status,409);
+  assert.equal((await call('post','/issue',{confirm:true,invoice_id:a,revision:'rev'})).status,200);
+  assert.equal((await prep(73001)).status,409);
+  const second=await prep(73000);assert.equal(second.status,200);const b=second.data.invoice_id;assert.notEqual(a,b);
+  assert.equal((await call('post','/issue',{confirm:true,invoice_id:b,revision:'rev'})).status,200);
+  view=(await call('get','',{}, {invoice_id:'new'})).data;assert.equal(view.billed,123000);assert.equal(view.remaining,0);assert.equal(view.documents.length,2);
+  assert.equal((await prep(1)).status,409);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:a,payment_id:1,receipt_cents:50001})).status,409);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:a,payment_id:1,receipt_cents:50000})).status,200);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:b,payment_id:1,receipt_cents:73001})).status,409);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:b,payment_id:1,receipt_cents:73000})).status,200);
+  view=(await call('get','',{}, {invoice_id:b})).data;assert.equal(view.payments[0].available_cents,0);assert.equal(view.receipts.length,1);assert.equal(view.receipts[0].snapshot.cents,73000);
+  assert.equal(rc,2);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:b,payment_id:1,receipt_cents:1})).status,409);
+ }finally{db.close();}
+});
+test('migration preserves original invoice and receipt rows idempotently',()=>{
+ const db=new Database(':memory:');
+ try{
+  const app={get(){},post(){}},opts={db,requireAdmin:()=>{},connect:async()=>{},config:()=>({})};
+  register(app,opts);
+  db.prepare("INSERT INTO fiz_quote_documents(quote_id,company_id,attempt,snapshot,remote_id,state) VALUES(1,'org','old-a',?,'remote-a','ISSUED')").run(JSON.stringify({total:12300}));
+  db.prepare("INSERT INTO fiz_quote_receipts(quote_id,payment_id,attempt,snapshot,remote_id,state) VALUES(1,5,'old-r',?,'remote-r','ISSUED')").run(JSON.stringify({cents:5000}));
+  register(app,opts);register(app,opts);
+  const d=db.prepare("SELECT * FROM fiz_invoices WHERE attempt='old-a'").all();
+  assert.equal(d.length,1);
+  const r=db.prepare("SELECT * FROM fiz_invoice_receipts WHERE attempt='old-r'").all();assert.equal(r.length,1);assert.equal(r[0].invoice_id,d[0].id);
+ }finally{db.close();}
+});

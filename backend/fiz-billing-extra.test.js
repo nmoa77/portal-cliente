@@ -65,3 +65,25 @@ test('FIZ test emails use DUIT layout with document title and explicit sandbox n
  assert.doesNotMatch(r.html,/<script>/);
  assert.match(r.subject,/Recibo/);
 });
+test('credit notes and extra details are scoped to a selected invoice of the same quote',async()=>{
+ const db=new DB(':memory:');
+ try{
+  const billing=require('./fiz-billing');
+  const handlers={},app=Object.fromEntries(['get','post','delete'].map(m=>[m,(path,...h)=>handlers[m+' '+path]=h.at(-1)]));
+  const remote=new Map();
+  const client={company:{id:'org'},getInvoice:async id=>remote.get(id),credit:async(parent)=>{remote.set('nc1',{id:'nc1',documentType:'CREDIT_NOTE',parentInvoiceId:parent,customer:{ref:'c1'},summary:{total:-50},status:'DRAFT',updatedAt:'rev'});return remote.get('nc1');}};
+  billing(app,{db,requireAdmin:()=>{},connect:async()=>client,config:()=>({sandboxReady:true})});
+  extra(app,{db,requireAdmin:()=>{},requireAuth:()=>{},connect:async()=>client,config:()=>({sandboxReady:true})});
+  for(const [id,q] of [[1,1],[2,1],[3,2]]){
+   const ref='REF'+id,customer='c1',snapshot={type:'INVOICE',ref,net:4065,tax:935,total:5000};
+   remote.set('i'+id,{id:'i'+id,documentType:'INVOICE',status:'ISSUED',number:'FT'+id,notes:ref,customer:{ref:customer},summary:{amountWithoutTax:40.65,taxAmount:9.35,total:50}});
+   db.prepare("INSERT INTO fiz_invoices(id,quote_id,company_id,attempt,snapshot,remote_id,customer_id,state) VALUES(?,?, 'org',?,?,?,?,'ISSUED')").run(id,q,'a'+id,JSON.stringify(snapshot),'i'+id,customer);
+  }
+  const call=async(method,path,body={},query={})=>{const out={status:200};await handlers[method+' /api/fiz/quotes/:id/'+path]({params:{id:'1'},query,body},{set(){},status(s){out.status=s;return this;},json(v){out.data=v;}});return out;};
+  const form={confirm:true,reasonCode:'OPERATION_CANCELLATION',reason:'Teste'};
+  assert.equal((await call('post','credit-prepare',{...form,invoice_id:3})).status,409);
+  assert.equal((await call('post','credit-prepare',{...form,invoice_id:1})).status,200);
+  assert.equal((await call('get','extra',{}, {invoice_id:1})).data.credit.remote_id,'nc1');
+  assert.equal((await call('get','extra',{}, {invoice_id:2})).data.credit,null);
+ }finally{db.close();}
+});
