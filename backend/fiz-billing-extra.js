@@ -136,7 +136,8 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   catch(e){db.prepare("UPDATE fiz_document_emails SET state='FAILED',error='Falha antes do envio.' WHERE attempt=?").run(attempt);throw e;}
   try{
    const name=String(remote.number||kind).replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,90);
-   const result=await deliver(db,{to,subject:'[TESTE FIZ] Documento '+name,body:'Documento de teste DUIT, sem validade fiscal. PDF original em anexo.',kind:'fiz_sandbox_document',force:true,
+   const template=require('./email').T.fizDocument({kind,number:remote.number,sandbox:true});
+   const result=await deliver(db,{to,...template,kind:'fiz_sandbox_document',force:true,
     fileAttachments:[{filename:'TESTE-'+name+'.pdf',content:pdf.toString('base64')}],idempotencyKey:'duit-fiz-'+attempt});
    if(!result?.sent){
     const state=['suppressed','not_configured'].includes(result?.status)?'FAILED':'REVIEW';

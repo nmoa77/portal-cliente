@@ -283,6 +283,22 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
 
 /* ---------- Templates (tratamento formal — você) ---------- */
 const T = {
+  fizDocument: ({kind,number,sandbox=false,name}) => {
+    const labels={INVOICE:'Fatura',RECEIPT:'Recibo',CREDIT_NOTE:'Nota de crédito',INVOICE_RECEIPT:'Fatura-recibo'};
+    const type=Object.hasOwn(labels,kind)?labels[kind]:'Documento';
+    const reference=String(number||'').replace(/[\r\n]+/g,' ').trim();
+    const title=type+(reference?' '+reference:'');
+    const subject=(sandbox?'[TESTE FIZ] ':'')+title+' — DUIT';
+    const greeting=name&&!sandbox?'Olá '+String(name).trim()+',':'Olá,';
+    const intro=sandbox?'Segue em anexo o documento de teste da DUIT, gerado no FIZ. Este documento não tem validade fiscal.':'Segue em anexo o seu documento de faturação da DUIT, em formato PDF.';
+    const body=[greeting,'',intro,'',title,'','Cumprimentos,'].join('\n');
+    const html=layout({
+      eyebrow:sandbox?'Faturação · Teste':'Faturação',
+      title,greeting,
+      paragraphs:[escapeHtml(intro),'Documento: <strong>'+escapeHtml(title)+'</strong>.']
+    });
+    return {subject,body,html};
+  },
 
   designPriceConfirmation: (name, interestToken = '', emailTrackingToken = '', options = {}) => {
     const followup=options?.variant==='cta_followup';

@@ -51,3 +51,17 @@ test('only the confirmed DUIT sender mailbox bypasses registered client block',(
   assert.equal(extra.sandboxRecipientAllowed(db,'not-an-email',{}),false);
  }finally{db.close();}
 });
+
+test('FIZ test emails use DUIT layout with document title and explicit sandbox notice',()=>{
+ const {T}=require('./email');
+ const f=T.fizDocument({kind:'INVOICE',number:'FT TEST/1',sandbox:true});
+ assert.match(f.subject,/\[TESTE FIZ\] Fatura FT TEST\/1/);
+ assert.match(f.html,/logo-branco\.png/);
+ assert.match(f.html,/assinatura-email\.png/);
+ assert.match(f.html,/não tem validade fiscal/);
+ assert.match(f.body,/não tem validade fiscal/);
+ const r=T.fizDocument({kind:'RECEIPT',number:'RG <script>',sandbox:true});
+ assert.match(r.html,/RG &lt;script&gt;/);
+ assert.doesNotMatch(r.html,/<script>/);
+ assert.match(r.subject,/Recibo/);
+});
