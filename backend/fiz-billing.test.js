@@ -42,7 +42,7 @@ test('fluxo manual: preparar, bloquear duplicados, conferir revisão e emitir re
    INSERT INTO users VALUES(1,'Cliente teste','Empresa teste');
    INSERT INTO quotes VALUES(1,1,'ORC-1','Design','accepted');
    INSERT INTO quote_items VALUES(1,1,'Design',100);
-   INSERT INTO quote_payments VALUES(1,1,50,'2026-12-17','Transferência'),(2,1,73,'2026-12-17','MB Way');
+   INSERT INTO quote_payments VALUES(1,1,50,'2026-12-17',NULL),(2,1,73,'2026-12-17','MB Way');
   `);
   const routes={},app=Object.fromEntries(['get','post'].map(m=>[m,(path,...h)=>routes[m+' '+path]=h.at(-1)]));
   let remote,creates=0,issues=0,pays=0;
@@ -72,7 +72,10 @@ test('fluxo manual: preparar, bloquear duplicados, conferir revisão e emitir re
   remote.summary.total=123;
   assert.equal((await call('post','/issue',{confirm:true,revision:'rev1'})).status,200);
   assert.equal(issues,1);
-  assert.equal((await call('post','/receipt',{confirm:true,payment_id:1})).status,200);
+  assert.equal((await call('post','/receipt',{confirm:true,payment_id:1})).status,409);
+  assert.equal((await call('post','/receipt',{confirm:true,payment_id:1,payment_method:'fake'})).status,409);
+  assert.equal((await call('post','/receipt',{confirm:true,payment_id:1,payment_method:'Transferência'})).status,200);
+  assert.equal(db.prepare('SELECT method FROM quote_payments WHERE id=1').get().method,null);
   assert.equal((await call('post','/receipt',{confirm:true,payment_id:1})).status,409);
   assert.equal((await call('post','/receipt',{confirm:true,payment_id:2})).status,200);
   assert.equal(pays,2);

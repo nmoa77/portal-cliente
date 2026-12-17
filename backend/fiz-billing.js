@@ -8,7 +8,7 @@ const dateOnly=v=>{
  return s;
 };
 const types=['INVOICE','INVOICE_RECEIPT'];
-const methods={'Transferência':'bankTransfer','MB Way':'mbWay','Numerário':'cash','Outro':'other','Multibanco':'multibanco','Cartão':'card'};
+const methods={'Transferência':'bankTransfer','MB Way':'mbWay','Numerário':'cash','Outro':'other','Multibanco':'multibanco','Cartão':'card','SPIN':'spin'};
 function toPayment(p){
  const amount=cents(Number(p.amount)),date=dateOnly(p.paid_at),method=Object.hasOwn(methods,p.method)?methods[p.method]:null;
  return amount>0&&date&&method?{id:p.id,cents:amount,date,method}:null;
@@ -125,7 +125,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
     }
    }catch(e){connectionError=e.message;}
   }
-  res.json({...data,config:config(),snapshot,blocker,caes,connectionError,remote,document:publicDoc(doc(id)),receipts:rs.map(publicReceipt)});
+  res.json({...data,config:config(),snapshot,blocker,caes,connectionError,paymentMethods:methods,remote,document:publicDoc(doc(id)),receipts:rs.map(publicReceipt)});
  });
  route('post','/api/fiz/quotes/:id/prepare',async(req,res)=>{
   confirm(req);if(req.body.type!=='INVOICE')throw Error('Apenas faturas com recibos separados são suportadas.');
@@ -169,8 +169,14 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_quote_credits'").get()&&db.prepare('SELECT 1 FROM fiz_quote_credits WHERE quote_id=?').get(id))throw Error('Existe uma nota de crédito ou tentativa. Registo de novos recibos bloqueado.');
   const data=load(id);
   if(!same(saved,snapshotOf(data,saved.type,saved.cae)))throw Error('Orçamento alterado.');
-  const payment=toPayment(data.payments.find(p=>p.id===Number(req.body.payment_id))||{});
-  if(!payment)throw Error('Registe um pagamento com valor, meio e data válidos.');
+  const source=data.payments.find(p=>p.id===Number(req.body.payment_id));
+  if(!source)throw Error('Pagamento não encontrado.');
+  const known=Object.hasOwn(methods,source.method);
+  const chosen=req.body.payment_method;
+  if(known&&chosen&&source.method!==chosen)throw Error('O meio escolhido diverge do pagamento registado.');
+  const payment=toPayment({...source,method:known?source.method:chosen});
+  if(!payment)throw Error('Escolha um meio de pagamento válido e confirme a data e o valor.');
+  // The chosen method belongs to the sandbox receipt snapshot only; do not change commercial payment data.
   const c=await connect('sandbox');ensureCompany(c,row);
   const remote=await c.getInvoice(row.remote_id);
   if(!matches(remote,saved,row.customer_id)||remote.status!=='ISSUED')throw Error('Fatura indisponível para pagamento.');

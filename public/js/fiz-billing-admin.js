@@ -40,10 +40,13 @@
   }
   html+='</div><div class="card"><h3>Pagamentos e recibos</h3><p class="lede">Cada recibo é uma operação manual, associada a um pagamento já registado no orçamento.</p>';
   if(!data.payments.length)html+=warning('Ainda não há pagamentos registados neste orçamento. Registe primeiro o pagamento na área de Orçamentos.');
+  const paymentMethods=data.paymentMethods||{};
   html+=table(['Data','Meio','Valor','Recibo'],data.payments.map(p=>{
    const receipt=rs.find(x=>x.payment_id===p.id);
-   const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED')&&!!p.method;
-   return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+safe(p.method||'—')+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox')+(receipt.state==='ISSUED'?' '+emailButton(receipt.remote_id):''):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
+   const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED');
+   const known=Object.hasOwn(paymentMethods,p.method);
+   const method=receipt?safe(Object.keys(paymentMethods).find(k=>paymentMethods[k]===receipt.snapshot?.method)||p.method||'—'):known?safe(p.method):'<select id="fiz-method-'+Number(p.id)+'" aria-label="Meio de pagamento do recibo de teste"><option value="">Escolher meio de pagamento</option>'+Object.keys(paymentMethods).map(m=>'<option>'+safe(m)+'</option>').join('')+'</select>';
+   return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+method+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox')+(receipt.state==='ISSUED'?' '+emailButton(receipt.remote_id):''):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
   }))+ '</div>';
   if(d?.state==='ISSUED'){
    html+='<div class="card" style="margin-top:15px"><h3>Nota de crédito integral · Sandbox</h3><p class="lede">Ação de teste. Não efetua reembolsos nem altera pagamentos comerciais.</p>';
@@ -129,11 +132,16 @@
      await api(base+'schedules/'+key+'/link?environment='+environment,{method:'POST',body:{subscription_id:sub,confirm:true}});
     }else if(['prepare','issue','receipt','credit-prepare','credit-issue','email'].includes(action)){
      const messages={prepare:'Preparar rascunho de teste no FIZ?',issue:'Emitir este documento exclusivamente na sandbox, sem validade fiscal?',receipt:'Registar este pagamento e emitir o recibo apenas na sandbox?', 'credit-prepare':'Preparar nota de crédito integral de teste? Não efetua reembolso.', 'credit-issue':'Emitir a nota de crédito exclusivamente na sandbox?',email:'Enviar ou reenviar o PDF de teste apenas ao endereço interno configurado?'};
-     if(!await window.duitConfirm(messages[action]))return;
      const body={confirm:true};
+     if(action==='receipt'){
+      body.payment_id=Number(b.dataset.payment);
+      const selector=main.querySelector('#fiz-method-'+body.payment_id);
+      if(selector&&!selector.value){toast('Escolha primeiro o meio de pagamento.','cancel');selector.focus();return;}
+      if(selector){body.payment_method=selector.value;messages.receipt='Emitir recibo de teste com o meio de pagamento '+selector.value+'?';}
+     }
+     if(!await window.duitConfirm(messages[action]))return;
      if(action==='prepare'){body.type='INVOICE';body.cae=main.querySelector('#fiz-cae').value;}
      if(action==='issue')body.revision=detail?.remote?.revision;
-     if(action==='receipt')body.payment_id=Number(b.dataset.payment);
      if(action==='credit-prepare'){body.reasonCode=main.querySelector('#fiz-credit-code').value;body.reason=main.querySelector('#fiz-credit-reason').value.trim();}
      if(action==='credit-issue')body.revision=detail?.extra?.remote?.revision;
      if(action==='email')body.remote_id=b.dataset.remote;
