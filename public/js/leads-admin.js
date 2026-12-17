@@ -32,7 +32,7 @@
     main.innerHTML=`<div class="page-head"><div><div class="eyebrow">Contactos recebidos</div><h1>Leads</h1><p class="lede">Pessoas que responderam ou enviaram um formulário/mensagem através das Landing Pages.</p></div></div>
     <div class="crm-kpis" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px">
       <div class="crm-kpi"><div class="eyebrow">Leads</div><b>${leads.length}</b></div>
-      <div class="crm-kpi"><div class="eyebrow">Novos</div><b>${novos}</b></div>
+      <div class="crm-kpi"><div class="eyebrow">Novos</div><b data-lead-new-count>${novos}</b></div>
       <div class="crm-kpi"><div class="eyebrow">DUIT Design · A aguardar</div><b>${requested}</b></div>
       <div class="crm-kpi"><div class="eyebrow">DUIT Design · Confirmados</div><b style="color:#237648">${confirmed}</b></div>
     </div>
@@ -48,7 +48,7 @@
       l.landing_page_slug==='duit-design'?designEmailState(l):`<div>${safe(emailState(l))}</div><div style="font-size:12px;color:var(--muted)">${safe(proposalState(l))}</div>`}${resendState(l)}</td><td>${dt(l.lead_at||l.outreach_question_at||l.outreach_responded_at)}</td><td>${+l.prospect_portal_active===1?`<div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap"><span style="font-size:12px;font-weight:700">✓ Ativa</span><button class="btn btn-ghost" style="padding:7px 10px;position:relative" onclick="event.stopPropagation();duitLeadMessages(${l.user_id},'${safe(l.company||l.name).replace(/'/g,'&#39;')}')">Mensagem${Number(l.unread_messages||0)>0?`<span title="${Number(l.unread_messages)} mensagem(ns) por ler" style="position:absolute;top:-9px;right:-9px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#ffd200;color:#111;border:2px solid #fff;font-size:11px;font-weight:800;line-height:16px;text-align:center;box-sizing:border-box">${Number(l.unread_messages)}</span>`:''}</button></div>`:`<button class="btn btn-yellow" style="padding:7px 10px" onclick="event.stopPropagation();duitActivateLead(${l.user_id},this)">Criar Área DUIT</button>`}</td><td style="width:1%;white-space:nowrap">${l.landing_lead_id?`<button class="btn btn-ghost" style="padding:7px 10px;margin-right:6px" onclick="event.stopPropagation();duitResendLead(${l.user_id},this)">Reenviar email</button>`:'' }<button class="btn btn-ghost" style="padding:7px 10px" onclick="event.stopPropagation();duitDeleteLead(${l.user_id},'${safe(l.company||l.name).replace(/'/g,'&#39;')}')">Apagar</button></td></tr>`).join('')}</tbody></table>`}</div>`;
     const buttons=[...main.querySelectorAll('[data-lead-filter]')],rows=[...main.querySelectorAll('tr[data-design-stage]')];
     const table=main.querySelector('.table-card');
-    const empty=document.createElement('div');empty.className='empty';empty.style.cssText='padding:28px;display:none';empty.textContent='Nenhum lead neste filtro.';if(table&&rows.length)table.appendChild(empty);
+    const empty=document.createElement('div');empty.className='empty';empty.dataset.leadFilterEmpty='';empty.style.cssText='padding:28px;display:none';empty.textContent='Nenhum lead neste filtro.';if(table&&rows.length)table.appendChild(empty);
     buttons.forEach(btn=>btn.addEventListener('click',()=>{
       const f=btn.dataset.leadFilter;let visible=0;
       for(const row of rows){const show=f==='all'||(f==='new'?row.dataset.leadState==='novo':row.dataset.designStage===f);row.style.display=show?'':'none';if(show)visible++}
@@ -64,8 +64,34 @@
     try{
       await api('/api/crm/leads/'+id,{method:'DELETE'});
       toast('Lead apagado.','ok');
-      viewLeads(document.getElementById('main'));
+      await viewLeads(document.getElementById('main'));
+      await refreshStats();renderShell();
     }catch(e){toast(e.message||'Não foi possível apagar o lead.','error')}
   };
-  window.duitReadLead=async(id,row)=>{await api('/api/crm/leads/'+id+'/read',{method:'POST'});row?.classList.remove('lead-new')};
+  window.duitReadLead=async(id,row)=>{
+    if(!row||row.dataset.leadState!=='novo'||row.dataset.readPending)return;
+    row.dataset.readPending='1';
+    try{
+      await api('/api/crm/leads/'+id+'/read',{method:'POST'});
+      row.classList.remove('lead-new');
+      row.dataset.leadState='lido';
+      const main=document.getElementById('main');
+      if(main?.contains(row)){
+        const novos=main.querySelectorAll('tr[data-lead-state="novo"]').length;
+        const kpi=main.querySelector('[data-lead-new-count]');
+        const filter=main.querySelector('[data-lead-filter="new"]');
+        if(kpi)kpi.textContent=String(novos);
+        if(filter){
+          filter.textContent='Novos · '+novos;
+          if(filter.getAttribute('aria-pressed')==='true'){
+            row.style.display='none';
+            const empty=main.querySelector('[data-lead-filter-empty]');
+            if(empty)empty.style.display=novos?'none':'';
+          }
+        }
+      }
+      await refreshStats();renderShell();
+    }catch(e){toast(e.message||'Não foi possível marcar o lead como lido.','error')}
+    finally{delete row.dataset.readPending}
+  };
 })();

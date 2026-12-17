@@ -322,6 +322,10 @@ app.get('/api/stats', requireAdmin, (req, res) => {
       `SELECT COUNT(*) c FROM duit_start_prospect_orders WHERE admin_viewed_at IS NULL`
     ).get().c;
   } catch (_) { unreadDuitStart = 0; }
+  // Leads novos da mesma lista CRM, sem contar pedidos DUIT Start.
+  let unreadLeads = 0;
+  try { unreadLeads = require('./leads-actions').countUnreadLeads(); }
+  catch (err) { console.warn('[stats] Erro ao contar leads novos:', err.message); }
   // Tickets abertos com mensagens de cliente ainda não lidas pelo admin
   const unreadAdminTickets = db.prepare(
     `SELECT COUNT(DISTINCT t.id) c FROM tickets t
@@ -382,7 +386,7 @@ app.get('/api/stats', requireAdmin, (req, res) => {
     // alertas
     pendingCancels, pendingQuotes, pendingSubs,
     unreadClientNotes, unseenQuoteResponses,
-    unreadAdminTickets, unreadDuitStart, pendingPostSuggestions, todayDrafts,
+    unreadAdminTickets, unreadDuitStart, unreadLeads, pendingPostSuggestions, todayDrafts,
     totalProspects, prospectsToSend, pendingProspectActions, activeAnnouncements,
   });
 });

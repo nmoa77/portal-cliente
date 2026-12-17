@@ -1,6 +1,60 @@
 const db=require('./db');
 const {requireAdmin}=require('./auth');
 
+// A lista e o contador usam exatamente a mesma definição de lead.
+const leadRowsSql=`
+      SELECT u.id user_id,u.name,u.company,u.email,u.phone,u.prospect_portal_active,u.prospect_portal_activated_at,
+             lp.title landing_page,lp.slug landing_page_slug,ll.id landing_lead_id,
+             rr.status lp_resend_status,rr.sent_at lp_resend_sent_at,rr.opened_at lp_resend_opened_at,rr.clicked_at lp_resend_clicked_at,
+             ll.created_at lead_at,ll.utm_source,ll.utm_medium,ll.utm_campaign,ll.source_type,ll.message lead_message,ll.plan lead_plan,
+             di.design_requested_at,di.design_confirmed_at,di.design_offer_accepted_at,
+             ll.design_email_status,ll.design_email_sent_at,ll.design_email_opened_at,ll.design_email_clicked_at,
+             CASE WHEN ll.design_email_tracking_token IS NOT NULL THEN 1 ELSE 0 END design_email_tracking_available,
+             c.recommended_plan,c.monthly_value,c.notes,c.landing_page_id,
+             c.email_first_sent_at,c.email_sent_at,c.email_first_opened_at,c.email_last_opened_at,
+             COALESCE(c.email_open_count,0) email_open_count,
+             c.proposal_first_viewed_at,c.proposal_last_viewed_at,COALESCE(c.proposal_view_count,0) proposal_view_count,
+             c.outreach_response,c.outreach_response_reason,c.outreach_responded_at,c.outreach_question,c.outreach_question_at,
+             (SELECT f.conversion_service FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL ORDER BY f.id DESC LIMIT 1) cta_conversion_service,
+             (SELECT MAX(f.converted_at) FROM prospect_cta_followup_sends f WHERE f.user_id=u.id) cta_converted_at,
+             COALESCE(ls.status,'novo') lead_state,ls.read_at,
+             (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
+             CASE WHEN ll.id IS NOT NULL THEN 'formulario'
+                  WHEN c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%' THEN 'resposta_cta'
+                  WHEN EXISTS (SELECT 1 FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL AND COALESCE(f.conversion_service,'')<>'duit_design_offer') THEN 'pedido_cta'
+                  WHEN COALESCE(c.outreach_question,'')<>'' THEN 'mensagem'
+                  WHEN COALESCE(c.outreach_response,'')<>'' THEN 'resposta'
+                  ELSE 'contacto' END lead_type
+      FROM users u
+      LEFT JOIN prospect_crm c ON c.user_id=u.id
+      LEFT JOIN landing_page_leads ll ON ll.id=(SELECT x.id FROM landing_page_leads x JOIN landing_pages xp ON xp.id=x.landing_page_id WHERE x.user_id=u.id AND COALESCE(xp.slug,'')<>'duit-start' AND COALESCE(x.source_type,'')<>'cta_offer_followup' ORDER BY datetime(x.created_at) DESC,x.id DESC LIMIT 1)
+      LEFT JOIN landing_pages lp ON lp.id=COALESCE(ll.landing_page_id,c.landing_page_id)
+      LEFT JOIN (
+        SELECT dl.user_id,MAX(dl.created_at) design_requested_at,MAX(dl.continued_at) design_confirmed_at,MAX(dl.design_offer_accepted_at) design_offer_accepted_at
+        FROM landing_page_leads dl
+        JOIN landing_pages dp ON dp.id=dl.landing_page_id
+        WHERE dp.slug='duit-design' AND dl.user_id IS NOT NULL
+        GROUP BY dl.user_id
+      ) di ON di.user_id=u.id
+      LEFT JOIN crm_lead_email_resends rr ON rr.id=(SELECT r.id FROM crm_lead_email_resends r WHERE r.lead_id=ll.id ORDER BY r.id DESC LIMIT 1)
+      LEFT JOIN crm_lead_state ls ON ls.user_id=u.id
+      WHERE (
+        ll.id IS NOT NULL
+        OR (u.role='client' AND u.is_prospect=1 AND c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%')
+        OR (
+          u.role='client' AND u.is_prospect=1
+          AND (COALESCE(c.outreach_question,'')<>'' OR COALESCE(c.outreach_response,'')<>'')
+          AND COALESCE(lp.slug,'')<>'duit-start'
+        )
+      )
+`;
+const leadOrder=`
+      ORDER BY MAX(COALESCE(datetime(di.design_confirmed_at),''),COALESCE(datetime(COALESCE(ll.created_at,c.outreach_question_at,c.outreach_responded_at,c.updated_at)),'')) DESC,u.id DESC
+`;
+function countUnreadLeads(){
+  return db.prepare("SELECT COUNT(DISTINCT user_id) c FROM ("+leadRowsSql+") WHERE lead_state='novo'").get().c;
+}
+
 module.exports=function(app){
   db.exec(`CREATE TABLE IF NOT EXISTS crm_lead_state(
     user_id INTEGER PRIMARY KEY,
@@ -68,53 +122,7 @@ module.exports=function(app){
   });
 
   app.get('/api/crm/leads',requireAdmin,(req,res)=>{
-    const rows=db.prepare(`
-      SELECT u.id user_id,u.name,u.company,u.email,u.phone,u.prospect_portal_active,u.prospect_portal_activated_at,
-             lp.title landing_page,lp.slug landing_page_slug,ll.id landing_lead_id,
-             rr.status lp_resend_status,rr.sent_at lp_resend_sent_at,rr.opened_at lp_resend_opened_at,rr.clicked_at lp_resend_clicked_at,
-             ll.created_at lead_at,ll.utm_source,ll.utm_medium,ll.utm_campaign,ll.source_type,ll.message lead_message,ll.plan lead_plan,
-             di.design_requested_at,di.design_confirmed_at,di.design_offer_accepted_at,
-             ll.design_email_status,ll.design_email_sent_at,ll.design_email_opened_at,ll.design_email_clicked_at,
-             CASE WHEN ll.design_email_tracking_token IS NOT NULL THEN 1 ELSE 0 END design_email_tracking_available,
-             c.recommended_plan,c.monthly_value,c.notes,c.landing_page_id,
-             c.email_first_sent_at,c.email_sent_at,c.email_first_opened_at,c.email_last_opened_at,
-             COALESCE(c.email_open_count,0) email_open_count,
-             c.proposal_first_viewed_at,c.proposal_last_viewed_at,COALESCE(c.proposal_view_count,0) proposal_view_count,
-             c.outreach_response,c.outreach_response_reason,c.outreach_responded_at,c.outreach_question,c.outreach_question_at,
-             (SELECT f.conversion_service FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL ORDER BY f.id DESC LIMIT 1) cta_conversion_service,
-             (SELECT MAX(f.converted_at) FROM prospect_cta_followup_sends f WHERE f.user_id=u.id) cta_converted_at,
-             COALESCE(ls.status,'novo') lead_state,ls.read_at,
-             (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
-             CASE WHEN ll.id IS NOT NULL THEN 'formulario'
-                  WHEN c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%' THEN 'resposta_cta'
-                  WHEN EXISTS (SELECT 1 FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL AND COALESCE(f.conversion_service,'')<>'duit_design_offer') THEN 'pedido_cta'
-                  WHEN COALESCE(c.outreach_question,'')<>'' THEN 'mensagem'
-                  WHEN COALESCE(c.outreach_response,'')<>'' THEN 'resposta'
-                  ELSE 'contacto' END lead_type
-      FROM users u
-      LEFT JOIN prospect_crm c ON c.user_id=u.id
-      LEFT JOIN landing_page_leads ll ON ll.id=(SELECT x.id FROM landing_page_leads x JOIN landing_pages xp ON xp.id=x.landing_page_id WHERE x.user_id=u.id AND COALESCE(xp.slug,'')<>'duit-start' AND COALESCE(x.source_type,'')<>'cta_offer_followup' ORDER BY datetime(x.created_at) DESC,x.id DESC LIMIT 1)
-      LEFT JOIN landing_pages lp ON lp.id=COALESCE(ll.landing_page_id,c.landing_page_id)
-      LEFT JOIN (
-        SELECT dl.user_id,MAX(dl.created_at) design_requested_at,MAX(dl.continued_at) design_confirmed_at,MAX(dl.design_offer_accepted_at) design_offer_accepted_at
-        FROM landing_page_leads dl
-        JOIN landing_pages dp ON dp.id=dl.landing_page_id
-        WHERE dp.slug='duit-design' AND dl.user_id IS NOT NULL
-        GROUP BY dl.user_id
-      ) di ON di.user_id=u.id
-      LEFT JOIN crm_lead_email_resends rr ON rr.id=(SELECT r.id FROM crm_lead_email_resends r WHERE r.lead_id=ll.id ORDER BY r.id DESC LIMIT 1)
-      LEFT JOIN crm_lead_state ls ON ls.user_id=u.id
-      WHERE (
-        ll.id IS NOT NULL
-        OR (u.role='client' AND u.is_prospect=1 AND c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%')
-        OR (
-          u.role='client' AND u.is_prospect=1
-          AND (COALESCE(c.outreach_question,'')<>'' OR COALESCE(c.outreach_response,'')<>'')
-          AND COALESCE(lp.slug,'')<>'duit-start'
-        )
-      )
-      ORDER BY MAX(COALESCE(datetime(di.design_confirmed_at),''),COALESCE(datetime(COALESCE(ll.created_at,c.outreach_question_at,c.outreach_responded_at,c.updated_at)),'')) DESC,u.id DESC
-    `).all();
+    const rows=db.prepare(leadRowsSql+leadOrder).all();
     res.json(rows);
   });
 
@@ -163,3 +171,4 @@ module.exports=function(app){
     res.json({ok:true});
   });
 };
+module.exports.countUnreadLeads=countUnreadLeads;

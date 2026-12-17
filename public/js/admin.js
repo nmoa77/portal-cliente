@@ -82,7 +82,7 @@ function renderShell() {
         count: s.prospectsToSend,        countTitle: `${s.prospectsToSend || 0} prospect(s) por enviar`,
         alert: s.pendingProspectActions, alertTitle: `${s.pendingProspectActions || 0} prospect(s) já respondeu(eram) — pronto a converter` },
     { id: 'cta-interest', icon: 'sparkle', label: 'Interesse CTA' },
-    { id: 'leads',     icon: 'chat',    label: 'Leads' },
+    { id: 'leads',     icon: 'chat',    label: 'Leads', alert: s.unreadLeads, alertTitle: `${s.unreadLeads || 0} lead(s) por ler` },
     { id: 'subs',      icon: 'box',     label: 'Subscrições',  alert: s.pendingSubs,            alertTitle: `${s.pendingSubs || 0} subscrição(ões) por confirmar` },
     { id: 'plans',     icon: 'sparkle', label: 'Serviços' },
     { id: 'projects',  icon: 'folder',  label: 'Projetos',
