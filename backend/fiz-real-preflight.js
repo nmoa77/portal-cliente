@@ -17,21 +17,27 @@ async function connect({env=process.env,fetcher=globalThis.fetch}={}){
   const r=await fetcher('https://api.fiz.co'+path,{method:'GET',headers:{'x-api-key':key,accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(15000)});
   if(!r.ok)throw Error('FIZ: HTTP '+r.status+'.');return r.json();
  };
+ const post=async(path,body,attempt)=>{
+  if(!config.manualEnabled&&path!=='/items'&&path!=='/invoices')throw Error('A emissão fiscal real está desativada.');
+  if(!/^\/(?:items|invoices(?:\/[a-zA-Z0-9_-]+\/(?:issue|pay))?)$/.test(path)||!attempt)throw Error('Operação FIZ real inválida.');
+  const r=await fetcher('https://api.fiz.co'+path,{method:'POST',headers:{'x-api-key':key,accept:'application/json','content-type':'application/json','Idempotency-Key':attempt},body:JSON.stringify(body),redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
+  if(!r.ok)throw Error('FIZ: HTTP '+r.status+'. Verifique o documento antes de repetir.');return r.json();
+ };
  const company=await get('/company');
  if(company?.environment!=='production'||!validId(company.id)||text(company.taxpayerNumber)!==text(env.FIZ_REAL_COMPANY_NIF))throw Error('A empresa real FIZ não corresponde ao NIF configurado da DUIT.');
  const series=await get('/series');
  if(!Array.isArray(series))throw Error('Resposta de séries FIZ inválida.');
  const usable=series.filter(s=>validId(s.id)&&Array.isArray(s.entries)&&s.entries.some(e=>e.documentType==='INVOICE'&&e.isVerified===true&&!!e.validationCode));
- return {company:{id:company.id,name:text(company.name),taxpayerNumber:text(company.taxpayerNumber),cae:Array.isArray(company.cae)?company.cae.filter(x=>typeof x==='string'):[],readiness:company.readiness||{},vatRegime:company.vatSettings?.selectedVATRegime||null},series:usable.map(s=>({id:s.id,name:text(s.name),receiptVerified:s.entries.some(e=>e.documentType==='RECEIPT'&&e.isVerified===true&&!!e.validationCode)})),get};
+ return {company:{id:company.id,name:text(company.name),taxpayerNumber:text(company.taxpayerNumber),cae:Array.isArray(company.cae)?company.cae.filter(x=>typeof x==='string'):[],readiness:company.readiness||{},vatRegime:company.vatSettings?.selectedVATRegime||null},series:usable.map(s=>({id:s.id,name:text(s.name),receiptVerified:s.entries.some(e=>e.documentType==='RECEIPT'&&e.isVerified===true&&!!e.validationCode)})),get,post};
 }
 function register(app,{db=require('./db'),requireAdmin=require('./auth').requireAdmin,env=process.env,fetcher=globalThis.fetch}={}){
  const route=(path,fn)=>app.get(path,requireAdmin,async(req,res)=>{
   res.set('Cache-Control','no-store');try{res.json(await fn(req));}catch(e){res.status(409).json({error:String(e.message||'Erro na ligação FIZ.').slice(0,240)});}
  });
- route('/api/fiz/real/settings',async()=>({config:settings(env),emissionAvailable:false,stage:'preflight'}));
+ route('/api/fiz/real/settings',async()=>({config:settings(env),emissionAvailable:settings(env).manualEnabled,stage:'manual'}));
  route('/api/fiz/real/connection',async()=>{
   const {company,series}=await connect({env,fetcher});
-  return {company,series,emissionAvailable:false};
+  return {company,series,emissionAvailable:settings(env).manualEnabled};
  });
  route('/api/fiz/real/quotes/:id/preflight',async req=>{
   const id=Number(req.params.id),nif=text(req.query.nif);
@@ -47,7 +53,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(!Array.isArray(result))throw Error('Resposta de cliente FIZ inválida.');
   const matched=result.filter(c=>validId(c.id)&&text(c.taxpayerNumber)===nif&&c.isArchived!==true);
   const clients=matched.map(c=>({id:c.id,name:text(c.name||c.companyName),nif:text(c.taxpayerNumber),email:text(c.email),address:text(c.address),postalCode:text(c.postalCode),city:text(c.city),country:text(c.country),complete:!!(text(c.name||c.companyName)&&text(c.address)&&text(c.postalCode)&&text(c.city)&&text(c.country)==='PT')}));
-  return {quote:{number:q.number,title:q.title,client:q.company||q.name,email:q.email,net:snap.net,tax:snap.tax,total:snap.total},company,series,customers:clients,emissionAvailable:false};
+  return {quote:{number:q.number,title:q.title,client:q.company||q.name,email:q.email,net:snap.net,tax:snap.tax,total:snap.total},company,series,customers:clients,emissionAvailable:settings(env).manualEnabled};
  });
 }
 module.exports=register;

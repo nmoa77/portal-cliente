@@ -1078,6 +1078,7 @@ require('./leads-actions')(capturedApp);
 require('./fiz-billing')(capturedApp);
 require('./fiz-billing-extra')(capturedApp);
 require('./fiz-real-preflight')(capturedApp);
+require('./fiz-real-billing')(capturedApp);
 require('./site-actions')(capturedApp);
 
 // Prospeção autónoma — rotas admin, histórico e agenda (sem envio de emails).
