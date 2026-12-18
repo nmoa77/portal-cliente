@@ -1723,9 +1723,18 @@ app.post('/api/quotes/:id/payments', requireAdmin, (req,res)=>{
   const paidAt=String(req.body?.paid_at||'').trim()||null;
   const method=String(req.body?.method||'').trim()||null;
   const note=String(req.body?.note||'').trim()||null;
-  const info=db.prepare(`INSERT INTO quote_payments(quote_id,amount,paid_at,method,note)
-    VALUES(?,?,COALESCE(?,datetime('now')),?,?)`).run(q.id,+amount.toFixed(2),paidAt,method,note);
-  res.status(201).json({id:Number(info.lastInsertRowid)});
+  const cents=Math.round(amount*100);
+  if(!Number.isSafeInteger(cents)||cents<=0)return res.status(400).json({error:'Indique um valor de pagamento válido.'});
+  const result=db.transaction(()=>{
+    const subtotal=Number(db.prepare('SELECT COALESCE(SUM(amount),0) s FROM quote_items WHERE quote_id=?').get(q.id).s);
+    const total=Math.round((subtotal+Number((subtotal*IVA_RATE).toFixed(2)))*100);
+    const paid=Math.round(Number(db.prepare('SELECT COALESCE(SUM(amount),0) s FROM quote_payments WHERE quote_id=?').get(q.id).s)*100);
+    if(cents>Math.max(0,total-paid))return null;
+    return db.prepare(`INSERT INTO quote_payments(quote_id,amount,paid_at,method,note)
+      VALUES(?,?,COALESCE(?,datetime('now')),?,?)`).run(q.id,cents/100,paidAt,method,note);
+  })();
+  if(!result)return res.status(409).json({error:'O pagamento excede o saldo em falta do orçamento.'});
+  res.status(201).json({id:Number(result.lastInsertRowid)});
 });
 
 app.delete('/api/quotes/:quoteId/payments/:paymentId', requireAdmin, (req,res)=>{

@@ -1979,7 +1979,8 @@ async function viewQuotes(main) {
   const paymentState=q=>{
     if(q.status!=='accepted')return '<span style="color:var(--muted)">—</span>';
     const paid=Number(q.paid_total||0),balance=Number(q.balance||0);
-    const pct=Number(q.total||0)>0?Math.min(100,Math.round((paid/Number(q.total))*100)):0;
+    const pct=Number(q.total||0)>0?Math.round((paid/Number(q.total))*100):0;
+    if(Math.round(paid*100)>Math.round(Number(q.total||0)*100))return `<span class="pill warn">${pct}% pago · excesso</span><div style="font-size:11px;color:var(--muted);margin-top:3px">${fmtMoney(paid)} · excesso ${fmtMoney(paid-Number(q.total||0))}</div>`;
     if(balance<=0)return `<span class="pill ok">100% pago</span><div style="font-size:11px;color:var(--muted);margin-top:3px">${fmtMoney(paid)}</div>`;
     if(paid>0)return `<strong>${pct}% pago</strong><div style="font-size:11px;color:var(--muted)">${fmtMoney(paid)} · falta ${fmtMoney(balance)}</div>`;
     return `<span class="pill warn">Por pagar</span><div style="font-size:11px;color:var(--muted);margin-top:3px">Falta ${fmtMoney(q.total)}</div>`;
@@ -2083,12 +2084,12 @@ async function openQuotePayments(id){
     </div>
     <div class="grid g-3" style="margin:18px 0">
       <div class="card" style="padding:14px"><small style="color:var(--muted)">Total</small><b style="display:block;font-size:20px">${fmtMoney(q.total)}</b></div>
-      <div class="card" style="padding:14px"><small style="color:var(--muted)">Pago</small><b style="display:block;font-size:20px">${Number(q.total||0)>0?Math.min(100,Math.round((Number(q.paid_total||0)/Number(q.total))*100)):0}%</b><div style="font-size:11px;color:var(--muted);margin-top:3px">${fmtMoney(q.paid_total)}</div></div>
+      <div class="card" style="padding:14px"><small style="color:var(--muted)">Pago</small><b style="display:block;font-size:20px">${Number(q.total||0)>0?Math.round((Number(q.paid_total||0)/Number(q.total))*100):0}%</b><div style="font-size:11px;color:var(--muted);margin-top:3px">${fmtMoney(q.paid_total)}</div></div>
       <div class="card" style="padding:14px"><small style="color:var(--muted)">Em falta</small><b style="display:block;font-size:20px">${fmtMoney(q.balance)}</b></div>
     </div>
     <form id="quotePaymentForm">
       <div class="grid g-3" style="gap:10px">
-        <div class="field"><label>Percentagem paga</label><input id="qp-percent" type="number" step="0.01" min="0.01" max="100" placeholder="Ex.: 50"></div>
+        <div class="field"><label>Percentagem do orçamento</label><input id="qp-percent" type="number" step="0.01" min="0.01" max="100" placeholder="Ex.: 50"></div>
         <div class="field"><label>Valor</label><input id="qp-amount" type="number" step="0.01" min="0.01" placeholder="Calculado automaticamente"></div>
         <div class="field"><label>Data</label><input id="qp-date" type="date"></div>
       </div>
@@ -2099,17 +2100,21 @@ async function openQuotePayments(id){
       <div style="font-size:12px;color:var(--muted);margin-top:-2px;margin-bottom:12px">
         Pode indicar percentagem ou valor. O outro campo é calculado automaticamente sobre o total do orçamento.
       </div>
+      <p id="qp-payment-hint" class="lede" style="font-size:12px;" role="status"></p>
       <div class="modal-actions"><button id="qp-register" class="btn btn-ghost" type="submit">Registar pagamento</button></div>
     </form>
     <div style="margin-top:16px;border-top:1px solid var(--line-2);padding-top:14px;">
       <h4 style="margin:0 0 6px;">Faturação · Sandbox</h4>
       <p class="lede" id="qp-fiz-summary" role="status">A verificar saldo disponível para faturar…</p>
+      <div id="qp-fiz-totals" class="grid g-3" style="gap:8px;margin:12px 0;" hidden></div>
       <div id="qp-fiz-cae-wrap" class="field" hidden style="display:none;"><label for="qp-fiz-cae">CAE</label><select id="qp-fiz-cae"></select></div>
       <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;">
+        <button id="qp-fiz-use-balance" class="btn btn-ghost btn-sm" type="button" hidden>Usar saldo por faturar</button>
         <button id="qp-fiz-detail" class="btn btn-ghost btn-sm" type="button">Consultar faturas</button>
         <button id="qp-fiz-cycle" class="btn btn-ghost btn-sm" type="button" hidden disabled>Novo ciclo de teste</button>
         <button id="qp-fiz-issue" class="btn btn-yellow" type="button" disabled>Faturar valor indicado · teste</button>
       </div>
+      <p id="qp-fiz-hint" class="lede" style="font-size:12px;" role="status"></p>
       <div id="qp-fiz-result" style="margin-top:8px;" aria-live="polite"></div>
       <p class="lede" style="font-size:12px;margin-top:8px;">Faturar utiliza o valor indicado acima, sem registar outro pagamento, emitir recibo ou enviar email automaticamente. Sem validade fiscal.</p>
     </div>
@@ -2127,6 +2132,8 @@ async function openQuotePayments(id){
   const issueBtn=wrap.querySelector('#qp-fiz-issue'),cycleBtn=wrap.querySelector('#qp-fiz-cycle'),detailBtn=wrap.querySelector('#qp-fiz-detail');
   const caeEl=wrap.querySelector('#qp-fiz-cae'),caeWrap=wrap.querySelector('#qp-fiz-cae-wrap'),fizSummary=wrap.querySelector('#qp-fiz-summary'),fizResult=wrap.querySelector('#qp-fiz-result');
   const registerBtn=wrap.querySelector('#qp-register'),closeBtn=wrap.querySelector('#qp-close');
+  const fizTotals=wrap.querySelector('#qp-fiz-totals'),fizHint=wrap.querySelector('#qp-fiz-hint'),paymentHint=wrap.querySelector('#qp-payment-hint'),useBalanceBtn=wrap.querySelector('#qp-fiz-use-balance');
+  const paymentBalance=Math.max(0,Math.round(Number(q.balance||0)*100));
   let billing=null,fizBusy=false,paymentBusy=false;
   const amountCents=()=>Math.round(Number(amtEl.value)*100);
   const amountValid=()=>amtEl.value.trim()!==''&&Number.isSafeInteger(amountCents())&&amountCents()>0;
@@ -2135,7 +2142,12 @@ async function openQuotePayments(id){
     issueBtn.disabled=Boolean(fizBusy||paymentBusy||!ready()||!amountValid()||amountCents()>billing?.remaining||!caeEl.value);
     cycleBtn.disabled=Boolean(fizBusy||paymentBusy||!billing?.canStartCycle||!billing?.config?.sandboxReady||billing?.remaining!==0);
     detailBtn.disabled=fizBusy||paymentBusy;
-    registerBtn.disabled=fizBusy||paymentBusy;
+    registerBtn.disabled=fizBusy||paymentBusy||!amountValid()||amountCents()>paymentBalance;
+    paymentHint.textContent=paymentBalance===0?'Não há saldo de pagamento em falta.':amountValid()&&amountCents()>paymentBalance?'O pagamento indicado excede o saldo em falta de '+fmtMoney(paymentBalance/100)+'.':'';
+    useBalanceBtn.hidden=!ready();useBalanceBtn.style.display=useBalanceBtn.hidden?'none':'';
+    useBalanceBtn.disabled=fizBusy||paymentBusy||!ready();
+    fizHint.textContent=!fizBusy&&ready()&&amountValid()&&amountCents()>billing.remaining?'O valor indicado excede o saldo por faturar de '+fmtMoney(billing.remaining/100)+'. Use o saldo ou indique um valor inferior.':'';
+    issueBtn.style.opacity=issueBtn.disabled?'0.5':'1';
     closeBtn.disabled=fizBusy||paymentBusy;
     pctEl.disabled=amtEl.disabled=caeEl.disabled=fizBusy||paymentBusy;
     wrap.querySelectorAll('.qp-pick-payment,.qp-delete-payment').forEach(b=>b.disabled=fizBusy||paymentBusy);
@@ -2157,14 +2169,16 @@ async function openQuotePayments(id){
     else if(!data.config?.sandboxReady)fizSummary.textContent='Configure a ligação Sandbox no módulo Faturação.';
     else if(data.reserved)fizSummary.textContent='Há uma fatura pendente. Utilize Consultar faturas para a concluir.';
     else if(!caes.length)fizSummary.textContent='Não foi possível confirmar o CAE no FIZ.';
-    else if(!data.remaining)fizSummary.textContent='Ciclo '+data.test_cycle+' concluído. Inicie outro ciclo para repetir o teste.';
+    else if(!data.remaining)fizSummary.textContent='Ciclo '+data.test_cycle+' concluído: já foi faturado o total do orçamento neste teste. Inicie outro ciclo para repetir.';
     else fizSummary.textContent='Ciclo de teste '+data.test_cycle+' · disponível para faturar: '+fmtMoney(data.remaining/100)+'.';
-    const doc=data.document;
-    if(doc?.state==='ISSUED'&&doc.remote_id){
-      const pdfUrl='/api/fiz/pdf/'+encodeURIComponent(doc.remote_id)+'?environment=sandbox';
-      fizResult.innerHTML='<div class="card" style="padding:10px;"><strong>Fatura de teste emitida · '+escapeHtml(doc.number||'')+'</strong><div>'+fmtMoney(doc.snapshot.total/100)+' · <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(pdfUrl)+'">Ver PDF</a></div></div>';
-    }else if(doc?.state)fizResult.textContent='Documento de teste: '+(doc.state==='DRAFT'?'rascunho por emitir':'por confirmar')+'. Consulte a faturação.';
-    else fizResult.textContent='';
+    fizTotals.hidden=!data.snapshot;fizTotals.style.display=data.snapshot?'':'none';
+    fizTotals.innerHTML=[['Faturado neste teste',data.billed],['Em preparação',data.reserved],['Por faturar',data.remaining]].map(([label,value])=>'<div class="card" style="padding:10px;"><small style="color:var(--muted)">'+label+'</small><b style="display:block;font-size:16px;">'+fmtMoney(Number(value||0)/100)+'</b></div>').join('');
+    const docs=(data.documents||[]).filter(doc=>Number(doc.test_cycle)===Number(data.test_cycle));
+    fizResult.innerHTML=docs.map(doc=>{
+      const issued=doc.state==='ISSUED';
+      const pdfUrl='/api/fiz/pdf/'+encodeURIComponent(doc.remote_id||'')+'?environment=sandbox';
+      return '<div class="card" style="padding:10px;margin-bottom:6px;"><strong>'+ (issued?'Fatura de teste emitida':'Fatura de teste pendente')+' · '+escapeHtml(doc.number||'Por confirmar')+'</strong><div>'+fmtMoney(Number(doc.snapshot?.total||0)/100)+(issued&&doc.remote_id?' · <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(pdfUrl)+'">Ver PDF</a>':'')+'</div></div>';
+    }).join('');
     refreshFizButtons();
   }
   async function loadFizInfo(){
@@ -2172,11 +2186,12 @@ async function openQuotePayments(id){
       const data=await api('/api/fiz/quotes/'+Number(id));
       if(wrap.isConnected)showFizInfo(data);
     }catch(err){
-      billing=null;fizSummary.textContent='Faturação indisponível: '+err.message;refreshFizButtons();
+      billing=null;fizTotals.hidden=true;fizTotals.style.display='none';fizResult.textContent='';fizSummary.textContent='Faturação indisponível: '+err.message;refreshFizButtons();
     }
   }
   detailBtn.onclick=()=>{if(fizBusy||paymentBusy)return;wrap.remove();duitOpenFizQuote(Number(id));};
   caeEl.onchange=refreshFizButtons;
+  useBalanceBtn.onclick=()=>{if(useBalanceBtn.disabled)return;amtEl.value=(billing.remaining/100).toFixed(2);amtEl.dispatchEvent(new Event('input',{bubbles:true}));};
   cycleBtn.onclick=async()=>{
     if(cycleBtn.disabled||!await window.duitConfirm('Iniciar um novo ciclo de teste neste orçamento? Os documentos anteriores ficam no histórico. Não altera pagamentos reais.'))return;
     if(fizBusy||paymentBusy)return;
@@ -2199,7 +2214,7 @@ async function openQuotePayments(id){
       toast('Fatura de teste emitida: '+issued.document.number,'check');
     }catch(err){
       toast(err.message,'cancel');await loadFizInfo();
-      if(billing?.reserved)fizResult.textContent='A emissão ficou pendente. Consulte a faturação antes de repetir.';
+      if(billing?.reserved)fizSummary.textContent='A emissão ficou pendente. Consulte a faturação antes de repetir.';
     }finally{fizBusy=false;refreshFizButtons();}
   };
   wrap.querySelectorAll('.qp-pick-payment').forEach(b=>b.onclick=()=>{
@@ -2224,7 +2239,7 @@ async function openQuotePayments(id){
   });
   document.getElementById('quotePaymentForm').addEventListener('submit',async e=>{
     e.preventDefault();
-    if(fizBusy||paymentBusy)return;
+    if(registerBtn.disabled||fizBusy||paymentBusy)return;
     paymentBusy=true;refreshFizButtons();
     try{
       await api(`/api/quotes/${id}/payments`,{method:'POST',body:{
