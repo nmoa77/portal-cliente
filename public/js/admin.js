@@ -2162,6 +2162,7 @@ async function openQuotePayments(id){
     pctEl.disabled=amtEl.disabled=caeEl.disabled=fizBusy||paymentBusy;
     wrap.querySelectorAll('.qp-pick-payment,.qp-delete-payment').forEach(b=>b.disabled=fizBusy||paymentBusy);
     wrap.querySelectorAll('.qp-fiz-email').forEach(b=>b.disabled=Boolean(fizBusy||paymentBusy||!billing?.config?.sandboxEmailReady));
+    wrap.querySelectorAll('.qp-receipt-open,.qp-receipt-confirm,.qp-receipt-payment,.qp-receipt-method,.qp-receipt-amount').forEach(b=>b.disabled=Boolean(fizBusy||paymentBusy||!billing?.config?.sandboxReady||b.dataset.blocked==='true'));
     issueBtn.textContent=amountValid()?'Faturar '+fmtMoney(amountCents()/100)+' · teste':'Faturar valor indicado · teste';
   }
   function showFizInfo(data){
@@ -2185,14 +2186,46 @@ async function openQuotePayments(id){
     fizTotals.hidden=!data.snapshot;fizTotals.style.display=data.snapshot?'':'none';
     fizTotals.innerHTML=[['Faturado neste teste',data.billed],['Em preparação',data.reserved],['Por faturar',data.remaining]].map(([label,value])=>'<div class="card" style="padding:10px;"><small style="color:var(--muted)">'+label+'</small><b style="display:block;font-size:16px;">'+fmtMoney(Number(value||0)/100)+'</b></div>').join('');
     const docs=(data.documents||[]).filter(doc=>Number(doc.test_cycle)===Number(data.test_cycle));
+    const emailBadge=doc=>doc.email_status==='pending'?'<span class="pill warn">Envio por confirmar</span>':doc.email_sent?'<span class="pill ok" title="Aceite pelo Resend; não confirma entrega na caixa de correio.">✓ Email enviado</span>':doc.email_status==='failed'?'<span class="pill err">Falha no envio</span>':'<span class="pill muted">Por enviar</span>';
+    const pdfAndEmail=(doc,invoiceId)=>{
+      if(doc.state!=='ISSUED'||!doc.remote_id)return '';
+      const url='/api/fiz/pdf/'+encodeURIComponent(doc.remote_id)+'?environment=sandbox';
+      return ' <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(url)+'">Ver PDF</a> <button type="button" class="btn btn-ghost btn-sm qp-fiz-email" data-invoice="'+Number(invoiceId)+'" data-remote="'+escapeHtml(doc.remote_id)+'"'+(!data.config?.sandboxEmailReady?' disabled title="Configure o destinatário de teste e o Resend no módulo Faturação."':'')+'>'+(doc.email_sent?'Reenviar PDF de teste':'Enviar PDF de teste')+'</button>';
+    };
     fizResult.innerHTML=docs.map(doc=>{
-      const issued=doc.state==='ISSUED';
-      const sent=doc.email_sent===true;
-      const label=sent?'Reenviar PDF de teste':'Enviar PDF de teste';
-      const emailBadge=doc.email_status==='pending'?'<span class="pill warn">Envio por confirmar</span>':sent?'<span class="pill ok" title="Aceite pelo Resend; não confirma entrega na caixa de correio.">✓ Email enviado</span>':doc.email_status==='failed'?'<span class="pill err">Falha no envio</span>':'<span class="pill muted">Por enviar</span>';
-      const pdfUrl='/api/fiz/pdf/'+encodeURIComponent(doc.remote_id||'')+'?environment=sandbox';
-      return '<div class="card" style="padding:10px;margin-bottom:6px;"><strong>'+ (issued?'Fatura de teste emitida':'Fatura de teste pendente')+' · '+escapeHtml(doc.number||'Por confirmar')+'</strong>'+(issued?' <span style="display:inline-block;margin:4px 0">'+emailBadge+'</span>':'')+'<div>'+fmtMoney(Number(doc.snapshot?.total||0)/100)+(issued&&doc.remote_id?' · <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(pdfUrl)+'">Ver PDF</a> <button type="button" class="btn btn-ghost btn-sm qp-fiz-email" data-invoice="'+Number(doc.id)+'" data-remote="'+escapeHtml(doc.remote_id)+'"'+(!data.config?.sandboxEmailReady?' disabled title="Configure o destinatário de teste e o Resend no módulo Faturação."':'')+'>'+label+'</button>':'')+'</div></div>';
+      const issued=doc.state==='ISSUED',options=doc.receipt_options||[],invoiceId=Number(doc.id);
+      const rows=(doc.invoice_receipts||[]).map(r=>'<div style="padding:10px 0 0;margin-top:8px;border-top:1px solid var(--line-2)"><strong>'+ (r.state==='ISSUED'?'Recibo de teste emitido':'Recibo por confirmar')+' · '+escapeHtml(r.number||'')+'</strong> '+(r.state==='ISSUED'?emailBadge(r):'')+'<div style="margin-top:4px">'+fmtMoney(Number(r.snapshot?.cents||0)/100)+pdfAndEmail(r,invoiceId)+'</div></div>').join('');
+      const receiptAction=issued&&doc.snapshot?.type==='INVOICE'?'<button type="button" class="btn btn-ghost btn-sm qp-receipt-open" data-invoice="'+invoiceId+'" data-blocked="'+(!options.length)+'"'+(!options.length?' disabled':'')+'>Emitir recibo de teste</button>':'';
+      const reason=issued&&doc.snapshot?.type==='INVOICE'&&doc.receipt_blocker?'<div style="font-size:12px;color:var(--muted);margin-top:4px">'+escapeHtml(doc.receipt_blocker)+'</div>':'';
+      return '<div class="card" style="padding:10px;margin-bottom:6px;"><strong>'+ (issued?'Fatura de teste emitida':'Fatura de teste pendente')+' · '+escapeHtml(doc.number||'Por confirmar')+'</strong> '+(issued?emailBadge(doc):'')+'<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px">'+fmtMoney(Number(doc.snapshot?.total||0)/100)+pdfAndEmail(doc,invoiceId)+receiptAction+'</div>'+reason+'<div class="qp-receipt-form" data-invoice="'+invoiceId+'"></div>'+rows+'</div>';
     }).join('');
+    fizResult.querySelectorAll('.qp-receipt-open').forEach(btn=>btn.onclick=()=>{
+      if(btn.disabled||fizBusy||paymentBusy)return;
+      const invoiceId=Number(btn.dataset.invoice),doc=docs.find(d=>Number(d.id)===invoiceId),options=doc?.receipt_options||[];
+      const panel=fizResult.querySelector('.qp-receipt-form[data-invoice="'+invoiceId+'"]');
+      if(!panel||!options.length)return;
+      if(panel.innerHTML){panel.innerHTML='';return;}
+      panel.innerHTML='<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line-2)"><div class="field"><label>Pagamento registado</label><select class="qp-receipt-payment">'+options.map(p=>'<option value="'+Number(p.id)+'">'+escapeHtml(fmtDate(p.date))+' · disponível '+fmtMoney(p.max_cents/100)+'</option>').join('')+'</select></div><div class="grid g-2"><div class="field"><label>Valor do recibo</label><input class="qp-receipt-amount" type="number" step="0.01" min="0.01"></div><div class="field"><label>Meio de pagamento</label><select class="qp-receipt-method"><option value="">Escolher meio de pagamento</option>'+Object.keys(data.paymentMethods||{}).map(m=>'<option value="'+escapeHtml(m)+'">'+escapeHtml(m)+'</option>').join('')+'</select></div></div><div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn btn-ghost btn-sm qp-receipt-cancel">Cancelar</button><button type="button" class="btn btn-yellow btn-sm qp-receipt-confirm">Emitir recibo</button></div></div>';
+      const payment=panel.querySelector('.qp-receipt-payment'),amount=panel.querySelector('.qp-receipt-amount'),method=panel.querySelector('.qp-receipt-method'),submit=panel.querySelector('.qp-receipt-confirm');
+      const selected=()=>options.find(p=>Number(p.id)===Number(payment.value));
+      const sync=()=>{const p=selected();if(!p)return;amount.max=(p.max_cents/100).toFixed(2);amount.value=amount.max;method.value=p.method||'';method.dataset.blocked=String(!!p.method);refreshFizButtons();};
+      payment.onchange=sync;sync();
+      panel.querySelector('.qp-receipt-cancel').onclick=()=>{if(!fizBusy&&!paymentBusy)panel.innerHTML='';};
+      submit.onclick=async()=>{
+        if(submit.disabled||fizBusy||paymentBusy)return;
+        const p=selected(),cents=Math.round(Number(amount.value)*100),chosen=method.value;
+        if(!p||!Number.isSafeInteger(cents)||cents<=0||cents>p.max_cents||!Object.hasOwn(data.paymentMethods||{},chosen)||(p.method&&chosen!==p.method)){toast('Indique um valor e meio de pagamento válidos.','cancel');return;}
+        if(!await window.duitConfirm('Emitir recibo de teste de '+fmtMoney(cents/100)+' para a fatura '+doc.number+'? Não regista outro pagamento nem envia email automaticamente.'))return;
+        if(fizBusy||paymentBusy||!panel.isConnected||!submit.isConnected||billing!==data||selected()?.id!==p.id||Math.round(Number(amount.value)*100)!==cents||method.value!==chosen)return;
+        fizBusy=true;refreshFizButtons();submit.textContent='A emitir…';
+        try{
+          await api('/api/fiz/quotes/'+Number(id)+'/receipt',{method:'POST',body:{confirm:true,invoice_id:invoiceId,payment_id:Number(p.id),receipt_cents:cents,payment_method:chosen}});
+          toast('Recibo de teste emitido.','check');await loadFizInfo();
+          if(state.view==='quotes')await go('quotes');
+        }catch(err){toast(err.message,'cancel');await loadFizInfo();}
+        finally{fizBusy=false;refreshFizButtons();if(submit.isConnected)submit.textContent='Emitir recibo';}
+      };
+    });
     fizResult.querySelectorAll('.qp-fiz-email').forEach(btn=>btn.onclick=async()=>{
       if(btn.disabled||fizBusy||paymentBusy)return;
       const invoiceId=Number(btn.dataset.invoice),remoteId=btn.dataset.remote;
