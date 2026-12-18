@@ -328,13 +328,16 @@
 <div class="overlay" id="modal-announcement">
   <div class="modal wide">
     <h3 id="modal-announcement-title">Novo anúncio</h3>
-    <p class="lede">Mensagem que aparece a todos os clientes no topo da Home. Use para avisos gerais, manutenção, férias, novidades.</p>
+    <p class="lede">Escolha como pretende comunicar com os clientes. O envio de email é sempre confirmado após guardar.</p>
     <form id="announcementForm">
       <input type="hidden" id="ann-id">
-      <div class="field"><label>Título</label><input id="ann-title" required maxlength="120" placeholder="Ex: Fechado de 1 a 15 de agosto"></div>
+      <div class="field"><label for="ann-channel">Canal</label><select id="ann-channel" onchange="annPreview()"><option value="app">Aviso na app</option><option value="email">Email DUIT</option><option value="both">Aviso na app + email DUIT</option></select></div>
+      <div class="field" id="ann-title-field"><label for="ann-title">Título do aviso</label><input id="ann-title" required maxlength="120" placeholder="Ex: Fechado de 1 a 15 de agosto"></div>
+      <div class="field" id="ann-subject-field" hidden><label for="ann-subject">Assunto do email</label><input id="ann-subject" maxlength="160" placeholder="Ex: Horário especial de Natal"></div>
       <div class="field"><label>Mensagem</label>
         <textarea id="ann-body" rows="5" required placeholder="Descreva o aviso. Pode usar quebras de linha para parágrafos."></textarea>
       </div>
+      <div id="ann-app-options">
       <div class="grid g-2" style="gap:12px">
         <div class="field"><label>Tipo</label>
           <select id="ann-kind">
@@ -359,11 +362,23 @@
         <label>Pré-visualização</label>
         <div id="ann-preview" style="padding:14px 16px; border-radius:12px; font-size:13px; line-height:1.55;"></div>
       </div>
+      </div>
+      <p class="lede" id="ann-email-note" hidden>O email utiliza o template DUIT. Depois de guardar, poderá pré-visualizar e enviar para todos os clientes ativos ou selecionar destinatários.</p>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" data-close="modal-announcement">Cancelar</button>
         <button type="submit" class="btn btn-yellow" id="ann-submit">Publicar</button>
       </div>
     </form>
+  </div>
+</div>
+
+<div class="overlay" id="modal-announcement-email">
+  <div class="modal wide" style="max-width:900px;">
+    <h3>Pré-visualizar e enviar email</h3>
+    <div id="ann-email-panel" aria-live="polite"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-close="modal-announcement-email">Fechar</button>
+    </div>
   </div>
 </div>
 
@@ -474,7 +489,7 @@
 
 <script src="/js/duit-dialogs.js?v=20261117b"></script>
 <script src="/js/common.js?v=20261104b"></script>
-<script src="/js/admin.js?v=20261217-fiz-e"></script>
+<script src="/js/admin.js?v=20261218-announcements-email"></script>
 <script src="/js/fiz-billing-admin.js?v=20261217f"></script>
 <script src="/js/meta-reports-admin.js?v=20261117duitui"></script>
 <script src="/js/meta-reports-polish.js?v=20261002a"></script>

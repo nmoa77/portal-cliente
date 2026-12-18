@@ -283,6 +283,15 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
 
 /* ---------- Templates (tratamento formal — você) ---------- */
 const T = {
+  announcement: ({subject, content}) => {
+    const title = String(subject || '').trim();
+    const text = String(content || '').trim();
+    return {
+      subject: title,
+      body: text + '\n\nCumprimentos,\nNuno Alho — DUIT',
+      html: layout({eyebrow:'Comunicação',title,paragraphs:text.split(/\r?\n\s*\r?\n/).map(p=>escapeHtml(p).replace(/\r?\n/g,'<br>'))})
+    };
+  },
   fizDocument: ({kind,number,sandbox=false,name}) => {
     const labels={INVOICE:'Fatura',RECEIPT:'Recibo',CREDIT_NOTE:'Nota de crédito',INVOICE_RECEIPT:'Fatura-recibo'};
     const type=Object.hasOwn(labels,kind)?labels[kind]:'Documento';

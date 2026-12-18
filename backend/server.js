@@ -366,7 +366,7 @@ app.get('/api/stats', requireAdmin, (req, res) => {
   // Anúncios ativos (dentro do intervalo de datas, se definido)
   const activeAnnouncements = db.prepare(
     `SELECT COUNT(*) c FROM announcements
-      WHERE (starts_at IS NULL OR starts_at <= datetime('now'))
+      WHERE channel IN ('app','both') AND (starts_at IS NULL OR starts_at <= datetime('now'))
         AND (ends_at   IS NULL OR ends_at   >= datetime('now'))`
   ).get().c;
   // Prospects que já responderam ao orçamento (aceite ou rejeitado) e ainda
@@ -2604,6 +2604,8 @@ app.delete('/api/ad-creatives/:id', requireAdmin, (req, res) => {
    ANÚNCIOS — admin publica para todos os clientes verem na Home
    ================================================================ */
 
+require('./announcement-email')(app, db, requireAdmin, { T, deliver });
+
 // Helper para classificar o estado de um anúncio em relação ao tempo atual.
 function announcementStatus(a) {
   const now = new Date().toISOString().slice(0,19).replace('T',' ');
@@ -2616,7 +2618,9 @@ function announcementStatus(a) {
 app.get('/api/admin/announcements', requireAdmin, (req, res) => {
   const rows = db.prepare(
     `SELECT a.*, u.name author_name,
-            (SELECT COUNT(*) FROM announcement_dismissals d WHERE d.announcement_id=a.id) AS dismissed_count
+            (SELECT COUNT(*) FROM announcement_dismissals d WHERE d.announcement_id=a.id) AS dismissed_count,
+            (SELECT COUNT(*) FROM announcement_email_deliveries e WHERE e.announcement_id=a.id) AS email_attempts,
+            (SELECT COUNT(*) FROM announcement_email_deliveries e WHERE e.announcement_id=a.id AND e.state='sent') AS email_sent
        FROM announcements a
        LEFT JOIN users u ON u.id = a.author_id
       ORDER BY a.created_at DESC`
@@ -2625,26 +2629,36 @@ app.get('/api/admin/announcements', requireAdmin, (req, res) => {
 });
 
 app.post('/api/admin/announcements', requireAdmin, (req, res) => {
-  const { title, body, kind, starts_at, ends_at, dismissible } = req.body || {};
-  if (!title || !body) return res.status(400).json({ error: 'Título e mensagem obrigatórios.' });
+  const { title, body, kind, starts_at, ends_at, dismissible, channel = 'app', email_subject } = req.body || {};
+  if (!['app','email','both'].includes(channel)) return res.status(400).json({error:'Canal inválido.'});
+  const subject = String(email_subject || '').trim();
+  const heading = channel === 'email' ? subject : String(title || '').trim();
+  if (!heading || !String(body || '').trim() || (channel !== 'app' && (!subject || subject.length > 160 || /[\r\n]/.test(subject)))) return res.status(400).json({error:'Preencha o título/assunto e a mensagem.'});
   const allowed = ['info','warning','success','urgent'];
   const k = allowed.includes(kind) ? kind : 'info';
   const info = db.prepare(
-    `INSERT INTO announcements (title, body, kind, starts_at, ends_at, dismissible, author_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO announcements (title, body, kind, starts_at, ends_at, dismissible, author_id, channel, email_subject)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
-    title.trim(), body.trim(), k,
-    starts_at || null, ends_at || null,
+    heading, String(body).trim(), k,
+    channel === 'email' ? null : starts_at || null, channel === 'email' ? null : ends_at || null,
     (dismissible === false || dismissible === 0) ? 0 : 1,
-    req.user.id
+    req.user.id, channel, channel === 'app' ? null : subject
   );
   res.status(201).json({ id: info.lastInsertRowid });
 });
 
 app.patch('/api/admin/announcements/:id', requireAdmin, (req, res) => {
-  const { title, body, kind, starts_at, ends_at, dismissible } = req.body || {};
-  const a = db.prepare(`SELECT id FROM announcements WHERE id=?`).get(req.params.id);
+  const { title, body, kind, starts_at, ends_at, dismissible, channel, email_subject } = req.body || {};
+  const a = db.prepare(`SELECT * FROM announcements WHERE id=?`).get(req.params.id);
   if (!a) return res.status(404).json({ error: 'Anúncio não encontrado.' });
+  const nextChannel = channel ?? a.channel;
+  const subject = String(email_subject ?? a.email_subject ?? '').trim();
+  const heading = nextChannel === 'email' ? subject : String(title ?? a.title).trim();
+  const content = String(body ?? a.body).trim();
+  if (!['app','email','both'].includes(nextChannel) || !heading || !content || (nextChannel !== 'app' && (!subject || subject.length > 160 || /[\r\n]/.test(subject)))) return res.status(400).json({error:'Canal, título/assunto ou mensagem inválido.'});
+  const attempted = db.prepare('SELECT 1 FROM announcement_email_deliveries WHERE announcement_id=? LIMIT 1').get(a.id);
+  if (attempted && (nextChannel !== a.channel || subject !== a.email_subject || content !== a.body)) return res.status(409).json({error:'O conteúdo do email já tem histórico de envio. Crie um novo anúncio para o alterar.'});
   const allowed = ['info','warning','success','urgent'];
   db.prepare(
     `UPDATE announcements SET
@@ -2654,21 +2668,22 @@ app.patch('/api/admin/announcements/:id', requireAdmin, (req, res) => {
         starts_at=?,
         ends_at=?,
         dismissible=COALESCE(?, dismissible),
-        updated_at=datetime('now')
+        channel=?, email_subject=?, updated_at=datetime('now')
       WHERE id=?`
   ).run(
-    title ?? null,
-    body ?? null,
+    heading,
+    content,
     kind && allowed.includes(kind) ? kind : null,
-    starts_at || null,
-    ends_at || null,
+    nextChannel === 'email' ? null : (starts_at === undefined ? a.starts_at : starts_at || null),
+    nextChannel === 'email' ? null : (ends_at === undefined ? a.ends_at : ends_at || null),
     dismissible === undefined ? null : (dismissible ? 1 : 0),
-    req.params.id
+    nextChannel, nextChannel === 'app' ? null : subject, req.params.id
   );
   res.json({ ok: true });
 });
 
 app.delete('/api/admin/announcements/:id', requireAdmin, (req, res) => {
+  if (db.prepare('SELECT 1 FROM announcement_email_deliveries WHERE announcement_id=? LIMIT 1').get(req.params.id)) return res.status(409).json({error:'Não é possível apagar um anúncio com histórico de email. Termine o aviso na app através de Editar.'});
   const info = db.prepare(`DELETE FROM announcements WHERE id=?`).run(req.params.id);
   if (!info.changes) return res.status(404).json({ error: 'Anúncio não encontrado.' });
   res.json({ ok: true });
@@ -2691,7 +2706,7 @@ app.get('/api/announcements', requireAuth, (req, res) => {
        FROM announcements a
        LEFT JOIN announcement_dismissals d
               ON d.announcement_id = a.id AND d.user_id = ?
-      WHERE (a.starts_at IS NULL OR a.starts_at <= datetime('now'))
+      WHERE a.channel IN ('app','both') AND (a.starts_at IS NULL OR a.starts_at <= datetime('now'))
         AND (a.ends_at   IS NULL OR a.ends_at   >= datetime('now'))
       ORDER BY a.created_at DESC`
   ).all(req.user.id);
@@ -2702,7 +2717,7 @@ app.get('/api/announcements', requireAuth, (req, res) => {
 // Cliente: dispensar um anúncio (só se for dismissible).
 app.post('/api/announcements/:id/dismiss', requireAuth, (req, res) => {
   if (req.user.role === 'admin') return res.status(400).json({ error: 'Apenas clientes podem dispensar anúncios.' });
-  const a = db.prepare(`SELECT id, dismissible FROM announcements WHERE id=?`).get(req.params.id);
+  const a = db.prepare(`SELECT id, dismissible FROM announcements WHERE id=? AND channel IN ('app','both')`).get(req.params.id);
   if (!a) return res.status(404).json({ error: 'Anúncio não encontrado.' });
   if (a.dismissible !== 1) return res.status(409).json({ error: 'Este aviso não pode ser dispensado.' });
   db.prepare(

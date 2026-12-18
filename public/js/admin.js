@@ -3226,7 +3226,7 @@ async function viewAnnouncements(main) {
       <div>
         <div class="eyebrow">Comunicação</div>
         <h1>Anúncios</h1>
-        <p class="lede">Publique avisos gerais que aparecem no topo da área de todos os clientes. Use para férias, manutenção, novidades ou comunicação institucional.</p>
+        <p class="lede">Comunique com os clientes através de avisos na app, emails com o template DUIT ou ambos.</p>
       </div>
       <div class="page-head-actions">
         <button class="btn btn-yellow" onclick="openNewAnnouncement()">${svg('plus')} Novo anúncio</button>
@@ -3241,28 +3241,31 @@ async function viewAnnouncements(main) {
       <div class="grid" style="gap:14px;">
         ${rows.map(a => {
           const st = ANN_STYLES[a.kind] || ANN_STYLES.info;
+          const inApp = a.channel !== "email";
+          const byEmail = a.channel === "email" || a.channel === "both";
           return `
           <div class="card" style="border-left:4px solid ${st.border};">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap;">
               <div style="flex:1; min-width:260px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                   <h3 style="margin:0; font-family:'Clash Display'; font-size:20px;">${escapeHtml(a.title)}</h3>
-                  <span class="pill ${st.pill}">${st.label}</span>
-                  ${statusPillMap[a.status] || ''}
-                  ${a.dismissible ? '<span class="pill muted">dispensável</span>' : '<span class="pill muted">fixo</span>'}
+                  ${inApp ? `<span class="pill ${st.pill}">${st.label}</span> ${statusPillMap[a.status] || ''} <span class="pill muted">App · ${a.dismissible ? 'dispensável' : 'fixo'}</span>` : ''}
+                  ${byEmail ? `<span class="pill accent">Email · ${a.email_sent || 0} aceite(s)</span>` : ''}
                 </div>
                 <div style="color:var(--muted); font-size:12px; margin-bottom:10px;">
                   Por ${escapeHtml(a.author_name || '—')} · criado ${fmtDateTime(a.created_at)}
-                  ${a.starts_at ? ' · início ' + fmtDateTime(a.starts_at) : ''}
-                  ${a.ends_at ? ' · termina ' + fmtDateTime(a.ends_at) : ''}
-                  · ${a.dismissed_count} cliente(s) dispensaram
+                  ${inApp && a.starts_at ? ' · início ' + fmtDateTime(a.starts_at) : ''}
+                  ${inApp && a.ends_at ? ' · termina ' + fmtDateTime(a.ends_at) : ''}
+                  ${inApp ? ` · ${a.dismissed_count} cliente(s) dispensaram` : ''}
+                  ${byEmail ? ` · Assunto: ${escapeHtml(a.email_subject || "")}` : ''}
                 </div>
                 <div style="padding:12px 14px; background:${st.bg}; border-radius:10px; color:${st.color}; font-size:14px; line-height:1.55; white-space:pre-wrap;">${escapeHtml(a.body)}</div>
               </div>
               <div style="display:flex; flex-direction:column; gap:6px; min-width:160px;">
                 <button class="btn btn-ghost btn-sm" onclick="openEditAnnouncement(${a.id})">${svg('edit')} Editar</button>
-                ${a.dismissed_count > 0 ? `<button class="btn btn-ghost btn-sm" onclick="resetAnnouncementDismissals(${a.id})">Reforçar (limpar dispensas)</button>` : ''}
-                <button class="btn btn-icon" title="Apagar" onclick="deleteAnnouncement(${a.id}, '${escapeHtml(a.title).replace(/'/g,"\\'")}')">${svg('trash')}</button>
+                ${byEmail ? `<button class="btn btn-yellow btn-sm" onclick="openAnnouncementEmail(${a.id})">Pré-visualizar / enviar email</button>` : ''}
+                ${inApp && a.dismissed_count > 0 ? `<button class="btn btn-ghost btn-sm" onclick="resetAnnouncementDismissals(${a.id})">Reforçar (limpar dispensas)</button>` : ''}
+                ${!a.email_attempts ? `<button class="btn btn-icon" title="Apagar" onclick="deleteAnnouncement(${a.id})">${svg('trash')}</button>` : ''}
               </div>
             </div>
           </div>
@@ -3272,7 +3275,73 @@ async function viewAnnouncements(main) {
   `;
 }
 
+async function openAnnouncementEmail(id) {
+  const panel = document.getElementById('ann-email-panel');
+  openModal('modal-announcement-email');
+  panel.textContent = 'A carregar pré-visualização e clientes ativos…';
+  let data;
+  try { data = await api('/api/admin/announcements/' + id + '/email'); }
+  catch(e) { panel.textContent = e.message; return; }
+  const previous = new Set(data.deliveries.map(d => d.email.toLowerCase()));
+  const available = data.clients.filter(c => !previous.has(c.email.toLowerCase()));
+  const stateLabels = {sent:'Aceite pelo serviço de envio',suppressed:'Não enviado (preferências)',review:'Verificar envio',sending:'Envio pendente / a verificar'};
+  panel.innerHTML = `
+    <div class="field"><label>Assunto</label><div style="font-weight:600;">${escapeHtml(data.subject)}</div></div>
+    <iframe title="Pré-visualização do template DUIT" sandbox="" style="border:1px solid #e5e5e5;width:100%;height:380px;border-radius:10px;" id="ann-email-preview"></iframe>
+    <div class="field" style="margin-top:16px;">
+      <label>Destinatários · ${data.clients.length} clientes ativos com email válido</label>
+      <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="ann-email-all" checked style="width:18px;height:18px;"> Todos os clientes ativos disponíveis</label>
+      <div style="max-height:210px;overflow:auto;border:1px solid #e5e5e5;border-radius:8px;padding:8px;">
+        ${available.length ? available.map(c => `<label style="display:flex;gap:8px;align-items:center;padding:6px;"><input type="checkbox" class="ann-recipient" value="${Number(c.id)}" checked style="width:16px;height:16px;flex-shrink:0;"><span>${escapeHtml(c.name || 'Cliente')} · ${escapeHtml(c.email)}${c.notifications_enabled === 0 ? ' (notificações desativadas)' : ''}</span></label>`).join('') : '<p class="lede">Não existem destinatários novos disponíveis.</p>'}
+      </div>
+    </div>
+    <p class="lede">As preferências de email são respeitadas. Cada destinatário recebe a sua própria mensagem. Os endereços com histórico não são reenviados automaticamente.</p>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button id="ann-email-send" type="button" class="btn btn-yellow">Enviar email</button><span id="ann-email-count"></span></div>
+    <div style="margin-top:18px"><h4>Histórico de envio</h4>
+    ${data.deliveries.length ? data.deliveries.map(d=>`<div style="padding:6px 0;border-bottom:1px solid #eee;font-size:13px;">${escapeHtml(d.name||'')} · ${escapeHtml(d.email)} — ${escapeHtml(stateLabels[d.state]||d.state)} · ${fmtDateTime(d.created_at)}${d.error ? ' · '+escapeHtml(d.error) : ''}</div>`).join('') : '<p class="lede">Ainda sem envios.</p>'}</div>`;
+  panel.querySelector('#ann-email-preview').srcdoc = data.html;
+  const all = panel.querySelector('#ann-email-all');
+  const boxes = Array.from(panel.querySelectorAll('.ann-recipient'));
+  const send = panel.querySelector('#ann-email-send');
+  const count = panel.querySelector('#ann-email-count');
+  const refresh = () => {
+    const n = boxes.filter(c => c.checked).length;
+    all.checked = n > 0 && n === boxes.length;
+    all.indeterminate = n > 0 && n < boxes.length;
+    all.disabled = !boxes.length;
+    send.disabled = !n;
+    count.textContent = n + ' selecionado(s)';
+  };
+  all.onchange = () => { boxes.forEach(c => c.checked = all.checked); refresh(); };
+  boxes.forEach(c => c.onchange = refresh);
+  refresh();
+  send.onclick = async () => {
+    const ids = boxes.filter(c => c.checked).map(c => Number(c.value));
+    if (!ids.length || !await window.duitConfirm('Enviar este email para ' + ids.length + ' cliente(s) selecionado(s)?')) return;
+    send.disabled = true; all.disabled = true; boxes.forEach(c => c.disabled = true);
+    try {
+      for (let i=0; i<ids.length; i+=10) {
+        count.textContent = 'A processar ' + Math.min(i+10,ids.length) + ' de ' + ids.length + '…';
+        await api('/api/admin/announcements/' + id + '/email/send',{method:'POST',body:{confirm:true,preview_version:data.version,recipient_ids:ids.slice(i,i+10)}});
+      }
+      toast('Envio processado. Consulte o histórico.', 'check');
+    } catch (e) { toast(e.message + ' Consulte o histórico antes de continuar.', 'cancel'); }
+    if (state.view === 'announcements') go('announcements');
+    if (panel.querySelector('#ann-email-send') === send && panel.getClientRects().length) openAnnouncementEmail(id);
+  };
+}
+
 function annPreview() {
+  const channel = document.getElementById('ann-channel').value;
+  document.getElementById('ann-title-field').hidden = channel === 'email';
+  document.getElementById('ann-title').required = channel !== 'email';
+  document.getElementById('ann-subject-field').hidden = channel === 'app';
+  document.getElementById('ann-subject').required = channel !== 'app';
+  document.getElementById('ann-app-options').hidden = channel === 'email';
+  document.getElementById('ann-email-note').hidden = channel === 'app';
+  for (const id of ['ann-title-field','ann-subject-field','ann-app-options','ann-email-note']) {
+    const el = document.getElementById(id); el.style.display = el.hidden ? 'none' : '';
+  }
   const kind = document.getElementById('ann-kind').value;
   const title = document.getElementById('ann-title').value || 'Título do anúncio';
   const body = document.getElementById('ann-body').value || 'Mensagem ainda em branco.';
@@ -3291,6 +3360,9 @@ function openNewAnnouncement() {
   document.getElementById('modal-announcement-title').textContent = 'Novo anúncio';
   document.getElementById('ann-submit').textContent = 'Publicar';
   document.getElementById('ann-id').value = '';
+  document.getElementById('ann-channel').value = 'app';
+  document.getElementById('ann-subject').value = '';
+  for (const key of ['ann-channel','ann-subject','ann-body']) document.getElementById(key).disabled = false;
   document.getElementById('ann-title').value = '';
   document.getElementById('ann-body').value = '';
   document.getElementById('ann-kind').value = 'info';
@@ -3316,6 +3388,9 @@ function openEditAnnouncement(id) {
   document.getElementById('modal-announcement-title').textContent = 'Editar anúncio';
   document.getElementById('ann-submit').textContent = 'Guardar alterações';
   document.getElementById('ann-id').value = a.id;
+  document.getElementById('ann-channel').value = a.channel || 'app';
+  document.getElementById('ann-subject').value = a.email_subject || '';
+  for (const key of ['ann-channel','ann-subject','ann-body']) document.getElementById(key).disabled = Boolean(a.email_attempts);
   document.getElementById('ann-title').value = a.title || '';
   document.getElementById('ann-body').value = a.body || '';
   document.getElementById('ann-kind').value = a.kind || 'info';
@@ -3340,7 +3415,8 @@ function toLocalDateTime(s) {
   return String(s).slice(0,16).replace(' ', 'T');
 }
 
-async function deleteAnnouncement(id, title) {
+async function deleteAnnouncement(id) {
+  const title = (state.announcements || []).find(a => a.id === id)?.title || "";
   if (!await window.duitConfirm(`Apagar o anúncio "${title}"?\n\nDesaparece imediatamente da área de todos os clientes.`)) return;
   try {
     await api(`/api/admin/announcements/${id}`, { method: 'DELETE' });
@@ -3361,6 +3437,7 @@ async function resetAnnouncementDismissals(id) {
 async function viewNotifications(main) {
   const rows = await api('/api/notifications');
   const kindMap = {
+    announcement: { cls: 'accent', label: 'Anúncio DUIT' },
     welcome: { cls: 'ok',     label: 'Boas-vindas' },
     welcome_after_conversion: { cls: 'ok', label: 'Conversão' },
     project_created: { cls: 'accent', label: 'Projeto criado' },
@@ -3665,6 +3742,8 @@ document.addEventListener('submit', async (e) => {
     // datetime-local devolve "YYYY-MM-DDTHH:MM"; o backend espera "YYYY-MM-DD HH:MM:SS".
     const norm = (s) => s ? s.replace('T', ' ') + (s.length === 16 ? ':00' : '') : null;
     const body = {
+      channel: document.getElementById('ann-channel').value,
+      email_subject: document.getElementById('ann-subject').value.trim(),
       title: document.getElementById('ann-title').value.trim(),
       body:  document.getElementById('ann-body').value.trim(),
       kind:  document.getElementById('ann-kind').value,
@@ -3672,17 +3751,20 @@ document.addEventListener('submit', async (e) => {
       starts_at: norm(document.getElementById('ann-starts').value),
       ends_at:   norm(document.getElementById('ann-ends').value),
     };
-    if (!body.title || !body.body) { toast('Preencha o título e a mensagem.', 'cancel'); return; }
+    if ((!body.title && body.channel !== 'email') || !body.body || (body.channel !== 'app' && !body.email_subject)) { toast('Preencha o título/assunto e a mensagem.', 'cancel'); return; }
     try {
+      let savedId = id;
       if (id) {
         await api(`/api/admin/announcements/${id}`, { method: 'PATCH', body });
         toast('Anúncio atualizado.', 'check');
       } else {
-        await api('/api/admin/announcements', { method: 'POST', body });
-        toast('Anúncio publicado a todos os clientes.', 'check');
+        const result = await api('/api/admin/announcements', { method: 'POST', body });
+        savedId = result.id;
+        toast(body.channel === 'email' ? 'Email guardado para revisão.' : 'Aviso guardado.', 'check');
       }
       closeModal('modal-announcement');
       go('announcements');
+      if (body.channel !== 'app') openAnnouncementEmail(savedId);
     } catch (err) { toast(err.message, 'cancel'); }
     return;
   }
