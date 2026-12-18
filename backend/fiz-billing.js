@@ -185,10 +185,26 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
    }catch(e){connectionError=e.message;}
   }
   const fresh=docs(id);
+  // Only metadata for this quote; the email log itself stays in the detailed history.
+  const emailStates=new Map();
+  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_document_emails'").get()){
+   const sends=db.prepare("SELECT remote_id,state,provider_event,created_at FROM fiz_document_emails WHERE quote_id=? AND kind='INVOICE' ORDER BY id DESC").all(id);
+   for(const e of sends){
+    const status=emailStates.get(e.remote_id)||{latest:e,sent_at:null};
+    if(!status.sent_at&&e.state==='ACCEPTED'&&!['failed','bounced','suppressed','canceled','complained'].includes(e.provider_event))status.sent_at=e.created_at;
+    emailStates.set(e.remote_id,status);
+   }
+  }
   const {cycle,archived_through}=cycleInfo(id),active=fresh.filter(x=>x.test_cycle===cycle);
   const billed=tally(active.filter(x=>x.state==='ISSUED')),reserved=tally(active.filter(x=>x.state!=='ISSUED'));
   const paid=rs.reduce((n,x)=>n+JSON.parse(x.snapshot).cents,0);
-  res.json({...data,payments:data.payments.map(p=>({...p,available_cents:row&&row.test_cycle!==cycle?0:Math.max(0,cents(Number(p.amount))-allocated(id,p.id))})),config:config(),snapshot,blocker,caes,connectionError,paymentMethods:methods,remote,test_cycle:cycle,archived_through,canStartCycle:Boolean(snapshot&&canStartCycle(id)),canClearHistory:Boolean(snapshot&&canClearHistory(id)),historical:Boolean(row&&row.test_cycle!==cycle),documents:fresh.map(publicDoc),billed,reserved,remaining:Math.max(0,(snapshot?.total||0)-billed-reserved),paid,document:publicDoc(row?doc(id,row.id):null),receipts:rs.map(publicReceipt)});
+  res.json({...data,payments:data.payments.map(p=>({...p,available_cents:row&&row.test_cycle!==cycle?0:Math.max(0,cents(Number(p.amount))-allocated(id,p.id))})),config:config(),snapshot,blocker,caes,connectionError,paymentMethods:methods,remote,test_cycle:cycle,archived_through,canStartCycle:Boolean(snapshot&&canStartCycle(id)),canClearHistory:Boolean(snapshot&&canClearHistory(id)),historical:Boolean(row&&row.test_cycle!==cycle),documents:fresh.map(row=>{
+   const info=emailStates.get(row.remote_id);
+   const latest=info?.latest;
+   const pending=['SENDING','REVIEW'].includes(latest?.state);
+   const failed=latest?.state==='FAILED'||['failed','bounced','suppressed','canceled','complained'].includes(latest?.provider_event);
+   return {...publicDoc(row),email_sent:!!info?.sent_at,email_sent_at:info?.sent_at||null,email_status:pending?'pending':info?.sent_at?'sent':failed?'failed':'unsent'};
+  }),billed,reserved,remaining:Math.max(0,(snapshot?.total||0)-billed-reserved),paid,document:publicDoc(row?doc(id,row.id):null),receipts:rs.map(publicReceipt)});
  });
  route('post','/api/fiz/quotes/:id/new-cycle',async(req,res)=>{
   confirm(req);const id=quoteId(req),data=load(id);
