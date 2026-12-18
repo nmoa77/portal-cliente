@@ -85,6 +85,13 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   updated_at TEXT DEFAULT(datetime('now')),PRIMARY KEY(environment,company_id,template_id)
  );
  `);
+ // Cycles apply only to sandbox records. Migrate existing invoices into cycle 1.
+ if(!db.prepare('PRAGMA table_info(fiz_invoices)').all().some(x=>x.name==='test_cycle'))
+  db.exec('ALTER TABLE fiz_invoices ADD COLUMN test_cycle INTEGER NOT NULL DEFAULT 1');
+ db.exec(`CREATE TABLE IF NOT EXISTS fiz_test_cycles(
+  quote_id INTEGER PRIMARY KEY, cycle INTEGER NOT NULL DEFAULT 1, archived_through INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT DEFAULT(datetime('now'))
+ );`);
  const route=(method,path,handler)=>app[method](path,requireAdmin,async(req,res)=>{
   res.set('Cache-Control','no-store');
   try{await handler(req,res);}catch(e){res.status(e.status||409).json({error:String(e.message||'Erro na faturação.').slice(0,240)});}
@@ -97,10 +104,25 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(invoiceId==null||invoiceId==='')return rows.length===1?rows[0]:null;
   return rows.find(x=>x.id===Number(invoiceId))||null;
  };
+ const cycleInfo=id=>db.prepare('SELECT cycle,archived_through FROM fiz_test_cycles WHERE quote_id=?').get(id)||{cycle:1,archived_through:0};
+ const currentCycle=id=>cycleInfo(id).cycle;
+ const currentDocs=id=>docs(id).filter(x=>x.test_cycle===currentCycle(id));
+ const activeReceiptRows=id=>{
+  const ids=new Set(currentDocs(id).map(x=>x.id));
+  return allReceipts(id).filter(r=>ids.has(r.invoice_id));
+ };
+ const activeInvoice=(id,row)=>{if(row?.test_cycle!==currentCycle(id))throw Error('Ciclo de teste anterior: apenas consulta e envio do PDF.');};
+ const canStartCycle=id=>{
+  const rows=currentDocs(id);
+  if(!rows.length||rows.some(x=>x.state!=='ISSUED')||activeReceiptRows(id).some(x=>x.state!=='ISSUED'))return false;
+  return !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_invoice_credits'").get()||
+   !rows.some(x=>db.prepare("SELECT 1 FROM fiz_invoice_credits WHERE invoice_id=? AND state<>'ISSUED'").get(x.id));
+ };
+ const canClearHistory=id=>canStartCycle(id)||(!currentDocs(id).length&&docs(id).some(x=>x.test_cycle>cycleInfo(id).archived_through));
  const receipts=id=>db.prepare('SELECT * FROM fiz_invoice_receipts WHERE invoice_id=? ORDER BY payment_id').all(id);
  const allReceipts=id=>db.prepare('SELECT * FROM fiz_invoice_receipts WHERE quote_id=?').all(id);
  const hasCredit=id=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_invoice_credits'").get()&&db.prepare('SELECT 1 FROM fiz_invoice_credits WHERE invoice_id=?').get(id);
- const allocated=(id,paymentId)=>allReceipts(id).filter(r=>r.payment_id===paymentId).reduce((n,r)=>n+JSON.parse(r.snapshot).cents,0)+docs(id).reduce((n,r)=>{const s=JSON.parse(r.snapshot);return n+(s.type==='INVOICE_RECEIPT'&&s.payment?.id===paymentId?s.payment.cents:0);},0);
+ const allocated=(id,paymentId)=>activeReceiptRows(id).filter(r=>r.payment_id===paymentId).reduce((n,r)=>n+JSON.parse(r.snapshot).cents,0)+currentDocs(id).reduce((n,r)=>{const s=JSON.parse(r.snapshot);return n+(s.type==='INVOICE_RECEIPT'&&s.payment?.id===paymentId?s.payment.cents:0);},0);
  const load=id=>{
   const q=db.prepare('SELECT q.id,q.user_id,q.number,q.title,q.status,u.name,u.company FROM quotes q JOIN users u ON u.id=q.user_id WHERE q.id=?').get(id);
   if(!q)throw Error('Orçamento não encontrado.');
@@ -143,7 +165,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   res.redirect(302,await c.pdf(req.params.id));
  });
  route('get','/api/fiz/quotes/:id',async(req,res)=>{
-  const id=quoteId(req),data=load(id),rows=docs(id),row=req.query.invoice_id==='new'?null:(req.query.invoice_id?doc(id,req.query.invoice_id):rows.at(-1)),rs=row?receipts(row.id):[];
+  const id=quoteId(req),data=load(id),rows=docs(id),row=req.query.invoice_id==='new'?null:(req.query.invoice_id?doc(id,req.query.invoice_id):currentDocs(id).at(-1)),rs=row?receipts(row.id):[];
   if(req.query.invoice_id&&req.query.invoice_id!=='new'&&!row)throw Error('Fatura não encontrada neste orçamento.');
   let snapshot=null,blocker='',remote=null,caes=[],connectionError='';
   try{snapshot=snapshotOf(data,'INVOICE','preview');}catch(e){blocker=e.message;}
@@ -163,25 +185,47 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
    }catch(e){connectionError=e.message;}
   }
   const fresh=docs(id);
-  const billed=tally(fresh.filter(x=>x.state==='ISSUED')),reserved=tally(fresh.filter(x=>x.state!=='ISSUED'));
+  const {cycle,archived_through}=cycleInfo(id),active=fresh.filter(x=>x.test_cycle===cycle);
+  const billed=tally(active.filter(x=>x.state==='ISSUED')),reserved=tally(active.filter(x=>x.state!=='ISSUED'));
   const paid=rs.reduce((n,x)=>n+JSON.parse(x.snapshot).cents,0);
-  res.json({...data,payments:data.payments.map(p=>({...p,available_cents:Math.max(0,cents(Number(p.amount))-allocated(id,p.id))})),config:config(),snapshot,blocker,caes,connectionError,paymentMethods:methods,remote,documents:fresh.map(publicDoc),billed,reserved,remaining:Math.max(0,(snapshot?.total||0)-billed-reserved),paid,document:publicDoc(row?doc(id,row.id):null),receipts:rs.map(publicReceipt)});
+  res.json({...data,payments:data.payments.map(p=>({...p,available_cents:row&&row.test_cycle!==cycle?0:Math.max(0,cents(Number(p.amount))-allocated(id,p.id))})),config:config(),snapshot,blocker,caes,connectionError,paymentMethods:methods,remote,test_cycle:cycle,archived_through,canStartCycle:Boolean(snapshot&&canStartCycle(id)),canClearHistory:Boolean(snapshot&&canClearHistory(id)),historical:Boolean(row&&row.test_cycle!==cycle),documents:fresh.map(publicDoc),billed,reserved,remaining:Math.max(0,(snapshot?.total||0)-billed-reserved),paid,document:publicDoc(row?doc(id,row.id):null),receipts:rs.map(publicReceipt)});
+ });
+ route('post','/api/fiz/quotes/:id/new-cycle',async(req,res)=>{
+  confirm(req);const id=quoteId(req),data=load(id);
+  snapshotOf(data,'INVOICE','preview');
+  const expected=req.body.test_cycle,archive=req.body.archive===true;
+  if(!Number.isSafeInteger(expected)||expected<1)throw Error('Atualize o ciclo de teste.');
+  const c=await connect('sandbox');
+  const cycle=db.transaction(()=>{
+   const info=cycleInfo(id);
+   if(info.cycle!==expected)throw Error('O ciclo de teste já foi alterado. Atualize.');
+   if(!(archive?canClearHistory(id):canStartCycle(id)))throw Error('Conclua os documentos de teste pendentes antes de iniciar outro ciclo.');
+   const rows=currentDocs(id);
+   if(rows.some(row=>row.company_id!==c.company.id))throw Error('Empresa FIZ de teste diferente.');
+   const next=expected+(rows.length?1:0), archived=archive?next-1:info.archived_through;
+   db.prepare(`INSERT INTO fiz_test_cycles(quote_id,cycle,archived_through) VALUES(?,?,?)
+    ON CONFLICT(quote_id) DO UPDATE SET cycle=excluded.cycle,archived_through=excluded.archived_through,updated_at=datetime('now')`).run(id,next,archived);
+   return next;
+  })();
+  res.json({ok:true,test_cycle:cycle});
  });
  route('post','/api/fiz/quotes/:id/prepare',async(req,res)=>{
   confirm(req);if(req.body.type!=='INVOICE')throw Error('Apenas faturas com recibos separados são suportadas.');
-  const id=quoteId(req),data=load(id),full=snapshotOf(data,'INVOICE',req.body.cae);
+  const id=quoteId(req),data=load(id),full=snapshotOf(data,'INVOICE',req.body.cae),cycle=currentCycle(id);
+  if(req.body.test_cycle!=null&&req.body.test_cycle!==cycle)throw Error('Ciclo de teste alterado. Atualize.');
   const gross=req.body.gross_cents==null?full.total:req.body.gross_cents;
   const attempt=randomUUID();
-  const snapshot=gross===full.total?full:partialSnapshot(full,gross,full.ref+'-'+attempt.slice(0,12));
+  const snapshot=gross===full.total?(cycle===1?full:{...full,ref:full.ref+'-C'+cycle+'-'+attempt.slice(0,12),quoteBase:full}):partialSnapshot(full,gross,full.ref+'-'+attempt.slice(0,12));
   const c=await connect('sandbox');
   if(!c.company.cae.includes(snapshot.cae))throw Error('CAE não confirmado no FIZ.');
   const invoiceId=db.transaction(()=>{
-   const current=load(id),existing=docs(id);
+   if(currentCycle(id)!==cycle)throw Error('Ciclo de teste alterado. Atualize.');
+   const current=load(id),existing=currentDocs(id);
    if(!snapshotUnchanged(snapshot,current))throw Error('Orçamento alterado.');
    if(existing.some(x=>x.state!=='ISSUED'))throw Error('Existe uma fatura pendente ou tentativa por reconciliar.');
    if(existing.some(x=>x.company_id!==c.company.id||!snapshotUnchanged(JSON.parse(x.snapshot),current)))throw Error('Faturas anteriores ou orçamento por reconciliar.');
    if(tally(existing)+snapshot.total>full.total)throw Error('Valor superior ao saldo por faturar.');
-   return Number(db.prepare("INSERT INTO fiz_invoices(quote_id,company_id,attempt,snapshot,state) VALUES(?,?,?,?,'PREPARING')").run(id,c.company.id,attempt,JSON.stringify(snapshot)).lastInsertRowid);
+   return Number(db.prepare("INSERT INTO fiz_invoices(quote_id,company_id,attempt,snapshot,state,test_cycle) VALUES(?,?,?,?,'PREPARING',?)").run(id,c.company.id,attempt,JSON.stringify(snapshot),cycle).lastInsertRowid);
   })();
   try{
    const r=await c.createDraft(snapshot,attempt);
@@ -192,6 +236,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  route('post','/api/fiz/quotes/:id/issue',async(req,res)=>{
   confirm(req);const id=quoteId(req),row=doc(id,req.body.invoice_id);
   if(!row?.remote_id)throw Error('Prepare primeiro o rascunho.');
+  activeInvoice(id,row);
   const c=await connect('sandbox');ensureCompany(c,row);
   const saved=JSON.parse(row.snapshot);
   if(!snapshotUnchanged(saved,load(id)))throw Error('Orçamento ou pagamento alterado. Emissão bloqueada.');
@@ -212,6 +257,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  route('post','/api/fiz/quotes/:id/receipt',async(req,res)=>{
   confirm(req);const id=quoteId(req),row=doc(id,req.body.invoice_id);
   if(!row?.remote_id||row.state!=='ISSUED')throw Error('Emita primeiro a fatura de teste.');
+  activeInvoice(id,row);
   const saved=JSON.parse(row.snapshot);
   if(saved.type!=='INVOICE')throw Error('Uma fatura-recibo não necessita de outro recibo.');
   if(hasCredit(row.id))throw Error('Existe uma nota de crédito ou tentativa. Registo de novos recibos bloqueado.');
@@ -220,7 +266,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   const source=data.payments.find(p=>p.id===Number(req.body.payment_id));
   if(!source)throw Error('Pagamento não encontrado.');
   const known=Object.hasOwn(methods,source.method);
-  const prior=allReceipts(id).filter(x=>x.payment_id===source.id).map(x=>JSON.parse(x.snapshot));
+  const prior=activeReceiptRows(id).filter(x=>x.payment_id===source.id).map(x=>JSON.parse(x.snapshot));
   const priorLabel=prior.length?Object.keys(methods).find(k=>methods[k]===prior[0].method):null;
   const chosen=req.body.payment_method||priorLabel;
   if(known&&chosen&&source.method!==chosen)throw Error('O meio escolhido diverge do pagamento registado.');
@@ -244,14 +290,15 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   // A reserva é feita antes da chamada fiscal; impede duplicações também entre processos.
   const attempt=randomUUID();
   const claim=db.transaction(()=>{
+   activeInvoice(id,row);
    if(hasCredit(row.id))throw Error('Nota de crédito em curso.');
    const now=receipts(row.id);
    if(now.some(p=>p.state!=='ISSUED'||p.payment_id===payment.id)||now.length!==existing.length)throw Error('Outro pagamento está a ser processado.');
    const latest=load(id).payments.find(p=>p.id===payment.id);
    if(!latest||cents(Number(latest.amount))-allocated(id,payment.id)<payment.cents||dateOnly(latest.paid_at)!==payment.date)throw Error('Pagamento alterado ou sem saldo disponível.');
    if(Object.hasOwn(methods,latest.method)&&methods[latest.method]!==payment.method)throw Error('Meio de pagamento alterado.');
-   if(allReceipts(id).some(x=>x.payment_id===payment.id&&JSON.parse(x.snapshot).method!==payment.method))throw Error('Meio de pagamento divergente.');
-   if(allReceipts(id).some(x=>x.state!=='ISSUED'))throw Error('Existe um recibo por reconciliar neste orçamento.');
+   if(activeReceiptRows(id).some(x=>x.payment_id===payment.id&&JSON.parse(x.snapshot).method!==payment.method))throw Error('Meio de pagamento divergente.');
+   if(activeReceiptRows(id).some(x=>x.state!=='ISSUED'))throw Error('Existe um recibo por reconciliar neste orçamento.');
    db.prepare("INSERT INTO fiz_invoice_receipts(invoice_id,quote_id,payment_id,attempt,snapshot,state) VALUES(?,?,?,?,?,'PAYING')").run(row.id,id,payment.id,attempt,JSON.stringify(payment));
   });
   claim();

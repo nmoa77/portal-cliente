@@ -62,6 +62,12 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(invoiceId==null||invoiceId==='')return rows.length===1?rows[0]:null;
   return rows.find(x=>x.id===Number(invoiceId))||null;
  };
+ const activeCycle=(id,row)=>{
+  // Older test documents are only consulted/downloaded/emailed, not modified.
+  const table=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_test_cycles'").get();
+  const current=table?(db.prepare('SELECT cycle FROM fiz_test_cycles WHERE quote_id=?').get(id)?.cycle||1):1;
+  if((row.test_cycle||1)!==current)throw Error('Ciclo de teste anterior: apenas consulta e envio do PDF.');
+ };
  const credit=id=>id==null?null:db.prepare('SELECT * FROM fiz_invoice_credits WHERE invoice_id=?').get(id);
  const ensureCompany=(c,row)=>{if(row.company_id!==c.company.id)throw Error('Empresa FIZ de teste diferente.');};
  const ownedClient=id=>db.prepare("SELECT id,name,company,email FROM users WHERE id=? AND role='client' AND is_active=1 AND COALESCE(is_prospect,0)=0 AND parent_user_id IS NULL AND COALESCE(is_account_owner,1)=1").get(id);
@@ -94,11 +100,13 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  });
  route('post','/api/fiz/quotes/:id/credit-prepare',requireAdmin,async(req,res)=>{
   confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id,req.body.invoice_id);
+  activeCycle(id,row);
   const reasonCode=req.body.reasonCode,reason=String(req.body.reason||'').trim();
   if(!['RETURN_GOODS_SERVICES','OPERATION_CANCELLATION'].includes(reasonCode)||!reason||reason.length>500)throw Error('Indique um motivo de teste válido.');
   if(credit(row.id))throw Error('Já existe uma nota de crédito ou tentativa para este documento.');
   const attempt=randomUUID();
   db.transaction(()=>{
+   activeCycle(id,row);
    if(db.prepare("SELECT 1 FROM fiz_invoice_receipts WHERE invoice_id=? AND state<>'ISSUED'").get(row.id))throw Error('Existe um recibo por reconciliar.');
    db.prepare("INSERT INTO fiz_invoice_credits(invoice_id,attempt,parent_id,reason_code,reason,state) VALUES(?,?,?,?,?,'PREPARING')").run(row.id,attempt,row.remote_id,reasonCode,reason);
   })();
@@ -112,6 +120,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  });
  route('post','/api/fiz/quotes/:id/credit-issue',requireAdmin,async(req,res)=>{
   confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id,req.body.invoice_id),note=credit(row.id);
+  activeCycle(id,row);
   if(!note?.remote_id||note.parent_id!==row.remote_id)throw Error('Prepare a nota de crédito primeiro.');
   const r=await c.getInvoice(note.remote_id);
   if(!creditMatches(r,row.remote_id,row.customer_id,snap.total))throw Error('Nota de crédito não conciliada.');

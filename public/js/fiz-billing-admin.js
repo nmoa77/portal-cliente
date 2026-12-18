@@ -15,17 +15,29 @@
  const envSelect=()=>'<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px"><label for="fiz-env">Ambiente</label><select id="fiz-env" style="max-width:230px"><option value="sandbox" '+(environment==='sandbox'?'selected':'')+'>Sandbox — teste</option><option value="production" '+(environment==='production'?'selected':'')+'>Real — apenas consulta</option></select></div>';
  const table=(head,rows)=>'<div class="card table-card" style="overflow:auto"><table class="table"><thead><tr>'+head.map(t=>'<th>'+t+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>'+(rows.length?'':'<div class="empty">Sem registos.</div>')+'</div>';
  const pagination=more=>'<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:12px">'+button('prev','Anterior','ghost',offset===0)+button('next','Seguinte','ghost',!more)+'</div>';
+ let showArchived=false;
  function quoteDetail(data){
   const q=data.q,d=data.document,r=data.remote,config=data.config,rs=data.receipts||[],extra=data.extra||{},note=extra.credit;
   const emailButton=id=>button('email','Enviar PDF de teste','ghost',!config.sandboxEmailReady,'data-remote="'+safe(id)+'"');
   const valid=!!data.snapshot&&!data.blocker;
+  const allDocuments=data.documents||[], archivedCount=allDocuments.filter(x=>(x.test_cycle||1)<=data.archived_through).length;
+  const documents=allDocuments.filter(x=>showArchived||(x.test_cycle||1)>data.archived_through);
+  const selectedIds=new Set([d?.remote_id,...rs.map(x=>x.remote_id),note?.remote_id].filter(Boolean));
+  const selectedEmails=(extra.emails||[]).filter(e=>selectedIds.has(e.remote_id));
+
   const rows=data.items.map(i=>'<tr><td>'+safe(i.label)+'</td><td>'+money(i.amount)+'</td></tr>');
   let html='<div style="margin-bottom:14px">'+button('backquotes','‹ Orçamentos')+'</div>'+
    '<div class="card" style="margin-bottom:15px"><div class="eyebrow">Orçamento '+safe(q.number)+'</div><h2>'+safe(q.title)+'</h2><p>'+safe(q.company||q.name)+'</p>'+table(['Serviço','Valor sem IVA'],rows)+
    '<div style="display:flex;flex-wrap:wrap;gap:24px;padding-top:16px"><div>Base <strong>'+euros(data.snapshot?.net)+'</strong></div><div>IVA <strong>'+euros(data.snapshot?.tax)+'</strong></div><div>Total <strong>'+euros(data.snapshot?.total)+'</strong></div></div></div>';
-  html+='<div class="card" style="margin-bottom:15px"><div style="display:flex;flex-wrap:wrap;gap:24px;padding-bottom:12px"><div>Já faturado <strong>'+euros(data.billed)+'</strong></div><div>Em preparação <strong>'+euros(data.reserved)+'</strong></div><div>Por faturar <strong>'+euros(data.remaining)+'</strong></div></div>'+
-   table(['Fatura','Valor','Estado',''],(data.documents||[]).map(x=>'<tr><td>'+safe(x.number||'Rascunho')+'</td><td>'+euros(x.snapshot.total)+'</td><td>'+label(x.state)+'</td><td>'+button('invoice','Consultar','ghost',x.id===d?.id,'data-id="'+Number(x.id)+'"')+'</td></tr>'))+
-   button('newInvoice','Nova fatura','yellow',!data.remaining||!!data.reserved||!valid||!config.sandboxReady)+'</div>';
+  html+='<div class="card" style="margin-bottom:15px"><h3>Ciclo de teste '+Number(data.test_cycle||1)+'</h3><div style="display:flex;flex-wrap:wrap;gap:24px;padding-bottom:12px"><div>Já faturado neste teste <strong>'+euros(data.billed)+'</strong></div><div>Em preparação <strong>'+euros(data.reserved)+'</strong></div><div>Por faturar <strong>'+euros(data.remaining)+'</strong></div></div>'+
+   table(['Fatura','Ciclo de teste','Valor','Estado',''],documents.map(x=>'<tr><td>'+safe(x.number||'Rascunho')+'</td><td>'+Number(x.test_cycle||1)+((x.test_cycle||1)<=data.archived_through?' · Arquivado':'')+'</td><td>'+euros(x.snapshot.total)+'</td><td>'+label(x.state)+'</td><td>'+button('invoice','Consultar','ghost',x.id===d?.id,'data-id="'+Number(x.id)+'"')+'</td></tr>'))+
+   '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">'+
+   button('newInvoice','Nova fatura de teste','yellow',!data.remaining||!!data.reserved||!valid||!config.sandboxReady)+
+   button('newCycle','Novo ciclo de teste','ghost',!data.canStartCycle||!config.sandboxReady)+
+   button('clearSandbox','Limpar histórico Sandbox','ghost',!data.canClearHistory||!config.sandboxReady)+
+   (archivedCount?button('toggleArchived',showArchived?'Ocultar arquivo':'Ver arquivo ('+archivedCount+')'):'')+'</div>'+
+   (!data.remaining&&!data.reserved&&data.canStartCycle?'<p class="lede">Teste concluído. Inicie um novo ciclo para testar novamente, sem alterar o orçamento real.</p>':'')+'</div>';
+  if(data.historical)html+=warning('Documento de um ciclo anterior. Pode consultar e enviar o PDF; para emitir novos documentos, utilize o ciclo atual.');
   if(data.reserved)html+=warning('O valor de rascunhos e tentativas pendentes está reservado. Conclua a fatura antes de criar outra.');
   if(data.blocker)html+=warning(data.blocker);
   if(!config.sandboxReady)html+=warning('Configuração FIZ de teste em falta. Abra Configuração. Nenhum documento real será emitido.');
@@ -48,13 +60,13 @@
   const paymentMethods=data.paymentMethods||{};
   html+=table(['Data','Meio','Pagamento','Valor do recibo','Recibo'],data.payments.map(p=>{
    const receipt=rs.find(x=>x.payment_id===p.id);
-   const can=d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED');
+   const can=!data.historical&&d?.state==='ISSUED'&&d?.snapshot.type==='INVOICE'&&r?.matches&&r?.unchanged&&r?.status==='ISSUED'&&!note&&!rs.some(x=>x.state!=='ISSUED');
    const max=Math.min(p.available_cents||0,Math.max(0,d.snapshot.total-data.paid));
    const known=Object.hasOwn(paymentMethods,p.method);
    const method=receipt?safe(Object.keys(paymentMethods).find(k=>paymentMethods[k]===receipt.snapshot?.method)||p.method||'—'):known?safe(p.method):'<select id="fiz-method-'+Number(p.id)+'" aria-label="Meio de pagamento do recibo de teste"><option value="">Escolher meio de pagamento</option>'+Object.keys(paymentMethods).map(m=>'<option>'+safe(m)+'</option>').join('')+'</select>';
    return '<tr><td>'+safe(fmtDate(p.paid_at))+'</td><td>'+method+'</td><td>'+money(p.amount)+'</td><td>'+(receipt?euros(receipt.snapshot.cents):max>0?'<input type="number" min="0.01" step="0.01" max="'+(max/100).toFixed(2)+'" value="'+(max/100).toFixed(2)+'" id="fiz-receipt-'+Number(p.id)+'" aria-label="Valor do recibo">':'—')+'</td><td>'+(receipt?label(receipt.state)+(receipt.number?' · '+safe(receipt.number):'')+(receipt.remote_id?' '+pdf(receipt.remote_id,'sandbox')+(receipt.state==='ISSUED'?' '+emailButton(receipt.remote_id):''):''):(d?.snapshot.type==='INVOICE_RECEIPT'?'Incluído na fatura-recibo':button('receipt','Emitir recibo de teste','ghost',!can||!max,'data-payment="'+Number(p.id)+'"')))+'</td></tr>';
   }))+ '</div>';}
-  if(d?.state==='ISSUED'){
+  if(d?.state==='ISSUED'&&!data.historical){
    html+='<div class="card" style="margin-top:15px"><h3>Nota de crédito integral · Sandbox</h3><p class="lede">Ação de teste. Não efetua reembolsos nem altera pagamentos comerciais.</p>';
    if(!note){
     html+='<div class="field"><label>Motivo</label><select id="fiz-credit-code"><option value="RETURN_GOODS_SERVICES">Devolução integral</option><option value="OPERATION_CANCELLATION">Anulação do negócio</option></select></div><div class="field"><label>Observação interna</label><textarea id="fiz-credit-reason" maxlength="500" rows="2"></textarea></div>'+button('credit-prepare','Preparar nota de crédito de teste','ghost',!r?.matches||!config.sandboxReady);
@@ -65,7 +77,8 @@
    }
    html+='</div>';
   }
-  html+='<div class="card" style="margin-top:15px"><h3>Histórico de emails de teste</h3><p class="lede">Enviados exclusivamente para o endereço interno configurado. Aceitação pelo Resend não confirma entrega.</p>'+table(['Data','Documento','Destinatário','Estado'],(extra.emails||[]).map(e=>'<tr><td>'+safe(fmtDate(e.created_at))+'</td><td>'+label(e.kind)+'</td><td>'+safe(e.recipient)+'</td><td>'+safe(({ACCEPTED:'Aceite pelo Resend',REVIEW:'Por confirmar',FAILED:'Falhou',SENDING:'Em envio'})[e.state]||e.state)+'</td></tr>'))+'</div>';
+  if(data.historical&&note?.remote_id)html+='<div class="card"><h3>Nota de crédito de teste</h3><p>'+safe(note.number||'')+' · '+label(note.state)+'</p>'+pdf(note.remote_id,'sandbox')+(note.state==='ISSUED'?' '+emailButton(note.remote_id):'')+'</div>';
+  html+='<div class="card" style="margin-top:15px"><h3>Histórico de emails deste documento de teste</h3><p class="lede">Enviados exclusivamente para o endereço interno configurado. Aceitação pelo Resend não confirma entrega.</p>'+table(['Data','Documento','Destinatário','Estado'],selectedEmails.map(e=>'<tr><td>'+safe(fmtDate(e.created_at))+'</td><td>'+label(e.kind)+'</td><td>'+safe(e.recipient)+'</td><td>'+safe(({ACCEPTED:'Aceite pelo Resend',REVIEW:'Por confirmar',FAILED:'Falhou',SENDING:'Em envio'})[e.state]||e.state)+'</td></tr>'))+'</div>';
   return html;
  }
  async function view(main){
@@ -116,6 +129,7 @@
    if(action==='section'){section=b.dataset.key;offset=0;selectedQuote=null;scheduleFilter='';return view(main);}
    if(action==='backquotes'){selectedQuote=null;selectedInvoice=null;section='documents';return go('quotes');}
    if(action==='newInvoice'){selectedInvoice='new';return view(main);}
+   if(action==='toggleArchived'){showArchived=!showArchived;if(!showArchived&&detail?.document?.test_cycle<=detail.archived_through)selectedInvoice=null;return view(main);}
    if(action==='invoice'){selectedInvoice=Number(b.dataset.id);return view(main);}
    if(action==='prev'||action==='next'){offset=Math.max(0,offset+(action==='next'?20:-20));return view(main);}
    if(action==='search'){search=main.querySelector('#fiz-search').value.trim();offset=0;return view(main);}
@@ -124,6 +138,15 @@
    if(action==='scheduledDocs'){scheduleFilter=decodeURIComponent(b.dataset.key);section='documents';offset=0;search='';return view(main);}
    b.disabled=true;
    try{
+    if(action==='newCycle'||action==='clearSandbox'){
+     const archive=action==='clearSandbox';
+     const message=archive?'Limpar o histórico visível deste orçamento em Sandbox? Os documentos anteriores ficam arquivados no portal e não são apagados do FIZ. Nenhum documento real será alterado.':'Iniciar um novo ciclo de teste neste orçamento? Os documentos anteriores continuam no histórico. Nenhuma fatura ou pagamento real será alterado.';
+     if(!await window.duitConfirm(message))return;
+     await api(base+'quotes/'+Number(selectedQuote)+'/new-cycle',{method:'POST',body:{confirm:true,test_cycle:detail.test_cycle,archive}});
+     selectedInvoice='new';showArchived=false;
+     toast(archive?'Histórico arquivado. Pode começar outro teste.':'Novo ciclo de teste iniciado.','check');
+     return await view(main);
+    }
     if(action==='checkSandbox'||action==='checkProduction'){
      const c=await api(base+'connection?environment='+(action==='checkSandbox'?'sandbox':'production'));
      toast('Ligação confirmada: '+c.company.name+' · '+c.environment,'check');return;
@@ -165,7 +188,7 @@
       messages.receipt='Emitir recibo de teste de '+euros(body.receipt_cents)+(selector?' por '+selector.value:'')+'?';
      }
      if(!await window.duitConfirm(messages[action]))return;
-     if(action==='prepare'){body.type='INVOICE';body.cae=main.querySelector('#fiz-cae').value;}
+     if(action==='prepare'){body.test_cycle=detail.test_cycle;body.type='INVOICE';body.cae=main.querySelector('#fiz-cae').value;}
      if(action==='issue')body.revision=detail?.remote?.revision;
      if(action==='credit-prepare'){body.reasonCode=main.querySelector('#fiz-credit-code').value;body.reason=main.querySelector('#fiz-credit-reason').value.trim();}
      if(action==='credit-issue')body.revision=detail?.extra?.remote?.revision;
@@ -180,5 +203,5 @@
  }
  window.duitViewFizBilling=main=>{if(section==='quote-detail'){section='documents';selectedQuote=null;offset=0;scheduleFilter='';}return view(main);};
  window.duitViewFizQuote=main=>{if(!selectedQuote)return go('quotes');section='quote-detail';return view(main);};
- window.duitOpenFizQuote=id=>{selectedQuote=Number(id);selectedInvoice=null;section='quote-detail';go('quote-billing');};
+ window.duitOpenFizQuote=id=>{selectedQuote=Number(id);selectedInvoice=null;showArchived=false;section='quote-detail';go('quote-billing');};
 })();

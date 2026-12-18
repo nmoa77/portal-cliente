@@ -126,6 +126,30 @@ test('partial invoices reserve gross total and allocate one payment across invoi
   view=(await call('get','',{}, {invoice_id:b})).data;assert.equal(view.payments[0].available_cents,0);assert.equal(view.receipts.length,1);assert.equal(view.receipts[0].snapshot.cents,73000);
   assert.equal(rc,2);
   assert.equal((await call('post','/receipt',{confirm:true,invoice_id:b,payment_id:1,receipt_cents:1})).status,409);
+  // A finished sandbox cycle can be repeated without modifying the quote or prior documents.
+  assert.equal(view.canStartCycle,true);
+  assert.equal((await call('post','/new-cycle',{test_cycle:1})).status,409);
+  assert.equal((await call('post','/new-cycle',{confirm:true,test_cycle:1})).status,200);
+  assert.equal((await call('post','/new-cycle',{confirm:true,test_cycle:1})).status,409);
+  view=(await call('get','')).data;
+  assert.equal(view.test_cycle,2);assert.equal(view.remaining,123000);assert.equal(view.billed,0);
+  assert.equal(view.payments[0].available_cents,123000);assert.equal(view.documents.length,2);assert.equal(view.document,null);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:b,payment_id:1,receipt_cents:1})).status,409);
+  assert.equal((await call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:123000,test_cycle:1})).status,409);
+  const third=await call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:123000,test_cycle:2});
+  assert.equal(third.status,200);const c=third.data.invoice_id;
+  assert.equal((await call('post','/new-cycle',{confirm:true,test_cycle:2,archive:true})).status,409);
+  assert.equal((await call('post','/issue',{confirm:true,invoice_id:c,revision:'rev'})).status,200);
+  assert.equal((await call('post','/receipt',{confirm:true,invoice_id:c,payment_id:1,receipt_cents:123000})).status,200);
+  assert.equal((await call('post','/new-cycle',{confirm:true,test_cycle:2,archive:true})).status,200);
+  view=(await call('get','')).data;
+  assert.equal(view.test_cycle,3);assert.equal(view.archived_through,2);assert.equal(view.remaining,123000);
+  assert.equal(view.documents.length,3);assert.equal(view.payments[0].available_cents,123000);assert.equal(view.document,null);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fiz_invoice_receipts').get().n,3);
+  assert.equal(db.prepare('SELECT amount FROM quote_payments WHERE id=1').get().amount,1230);
+  assert.equal((await call('get','',{}, {invoice_id:b})).data.historical,true);
+  assert.equal((await call('get','',{}, {invoice_id:b})).data.receipts.length,1);
+
  }finally{db.close();}
 });
 test('migration preserves original invoice and receipt rows idempotently',()=>{
