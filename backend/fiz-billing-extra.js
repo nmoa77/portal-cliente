@@ -21,7 +21,7 @@ function shareValid(remote,share,client){
  return issued(remote)&&allowedTypes.has(remote.documentType)&&remote.id===share.remote_id&&
   remote.customer?.ref===share.customer_id&&equalEmail(remote.customer?.data?.email,client.email);
 }
-function register(app,{db=require('./db'),requireAdmin=require('./auth').requireAdmin,requireAuth=require('./auth').requireAuth,connect=fiz.connect,config=fiz.settings,deliver=(...args)=>require('./email').deliver(...args),env=process.env}={}){
+function register(app,{db=require('./db'),requireAdmin=require('./auth').requireAdmin,requireAuth=require('./auth').requireAuth,connect=fiz.connect,config=fiz.settings,deliver=(...args)=>require('./email').deliver(...args),env=process.env,fetcher=globalThis.fetch}={}){
  db.exec(`
  CREATE TABLE IF NOT EXISTS fiz_quote_credits(
   quote_id INTEGER PRIMARY KEY,attempt TEXT NOT NULL UNIQUE,parent_id TEXT NOT NULL,
@@ -45,6 +45,9 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  );
  CREATE INDEX IF NOT EXISTS fiz_share_user_idx ON fiz_client_document_shares(user_id,company_id);
  `);
+ const emailCols=db.prepare('PRAGMA table_info(fiz_document_emails)').all();
+ if(!emailCols.some(c=>c.name==='provider_event'))db.exec('ALTER TABLE fiz_document_emails ADD COLUMN provider_event TEXT');
+ if(!emailCols.some(c=>c.name==='provider_checked_at'))db.exec('ALTER TABLE fiz_document_emails ADD COLUMN provider_checked_at TEXT');
  if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='fiz_invoices'").get())db.exec(`
  INSERT OR IGNORE INTO fiz_invoice_credits(invoice_id,attempt,parent_id,reason_code,reason,state,remote_id,number,error,created_at,updated_at)
  SELECT i.id,c.attempt,c.parent_id,c.reason_code,c.reason,c.state,c.remote_id,c.number,c.error,c.created_at,c.updated_at
@@ -96,7 +99,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   }
   const fresh=credit(d?.id);
   res.json({credit:fresh?{...fresh,attempt:undefined}:null,remote,error,
-   emails:db.prepare('SELECT id,remote_id,kind,recipient,state,provider_id,error,created_at FROM fiz_document_emails WHERE quote_id=? ORDER BY id DESC LIMIT 50').all(id)});
+   emails:db.prepare('SELECT id,remote_id,kind,recipient,state,provider_id,provider_event,provider_checked_at,error,created_at FROM fiz_document_emails WHERE quote_id=? ORDER BY id DESC LIMIT 50').all(id)});
  });
  route('post','/api/fiz/quotes/:id/credit-prepare',requireAdmin,async(req,res)=>{
   confirm(req);const id=qid(req),{row,c,snap}=await sandboxParent(id,req.body.invoice_id);
@@ -134,6 +137,30 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
    db.prepare("UPDATE fiz_invoice_credits SET state='ISSUED',number=?,error=NULL,updated_at=datetime('now') WHERE invoice_id=?").run(result.number,row.id);
    res.json({ok:true});
   }catch(e){db.prepare("UPDATE fiz_invoice_credits SET state='ISSUE_REVIEW',error='Confirme no FIZ antes de repetir.' WHERE invoice_id=?").run(row.id);throw e;}
+ });
+ // Only retrieve the status of an existing local sandbox email, never send a new one.
+ route('get','/api/fiz/quotes/:id/email-status/:emailId',requireAdmin,async(req,res)=>{
+  const id=qid(req),emailId=Number(req.params.emailId);
+  if(!Number.isSafeInteger(emailId)||emailId<=0)throw Error('Envio inválido.');
+  const row=db.prepare('SELECT * FROM fiz_document_emails WHERE quote_id=? AND id=?').get(id,emailId);
+  if(!row||!row.provider_id||row.state!=='ACCEPTED')throw Error('Não existe um identificador de envio confirmado.');
+  if(!/^[a-zA-Z0-9_-]{1,100}$/.test(row.provider_id))throw Error('Identificador Resend inválido.');
+  const key=String(env.RESEND_API_KEY||'').trim();
+  if(!key)throw Error('Resend não configurado.');
+  const response=await fetcher('https://api.resend.com/emails/'+encodeURIComponent(row.provider_id),{
+   headers:{Authorization:'Bearer '+key,Accept:'application/json'},signal:AbortSignal.timeout(10000)
+  });
+  if(!response.ok){
+   if([401,403].includes(response.status))throw Error('A chave Resend não permite consultar entregas. Consulte o painel Emails do Resend.');
+   if(response.status===404)throw Error('Envio não encontrado no Resend. Consulte o painel Emails.');
+   throw Error('Não foi possível consultar a entrega (HTTP '+response.status+'). Tente mais tarde.');
+  }
+  const email=await response.json();
+  if(email.id!==row.provider_id||!Array.isArray(email.to)||!email.to.some(to=>equalEmail(to,row.recipient)))throw Error('Resultado Resend não conciliado com este envio.');
+  const event=String(email.last_event||'').trim().toLowerCase();
+  if(!/^[a-z_]{1,50}$/.test(event))throw Error('O Resend não devolveu um estado de entrega válido.');
+  db.prepare("UPDATE fiz_document_emails SET provider_event=?,provider_checked_at=datetime('now') WHERE id=? AND quote_id=?").run(event,emailId,id);
+  res.json({event,checked_at:db.prepare('SELECT provider_checked_at FROM fiz_document_emails WHERE id=?').get(emailId).provider_checked_at});
  });
  route('post','/api/fiz/quotes/:id/email',requireAdmin,async(req,res)=>{
   confirm(req);const id=qid(req),{row,c}=await sandboxParent(id,req.body.invoice_id),remoteId=req.body.remote_id;

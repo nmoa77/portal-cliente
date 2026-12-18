@@ -87,3 +87,21 @@ test('credit notes and extra details are scoped to a selected invoice of the sam
   assert.equal((await call('get','extra',{}, {invoice_id:2})).data.credit,null);
  }finally{db.close();}
 });
+test('email delivery status is read only, scoped to quote and matched to recipient',async()=>{
+ const db=new DB(':memory:');
+ try{
+  const routes={},app=Object.fromEntries(['get','post','delete'].map(m=>[m,(path,...h)=>routes[m+' '+path]=h.at(-1)]));
+  let calls=0,response={id:'provider1',to:['info@duit.pt'],last_event:'delivered'};
+  extra(app,{db,requireAdmin:()=>{},requireAuth:()=>{},env:{RESEND_API_KEY:'fake'},
+   fetcher:async(url,opts)=>{calls++;assert.equal(url,'https://api.resend.com/emails/provider1');assert.equal(opts.method,undefined);return {ok:true,json:async()=>response};}});
+  db.prepare("INSERT INTO fiz_document_emails(quote_id,remote_id,kind,attempt,recipient,state,provider_id) VALUES(8,'inv1','INVOICE','a1','info@duit.pt','ACCEPTED','provider1')").run();
+  const call=async(id,emailId)=>{const out={status:200};await routes['get /api/fiz/quotes/:id/email-status/:emailId']({params:{id,emailId}},{set(){},status(s){out.status=s;return this;},json(v){out.data=v;}});return out;};
+  assert.equal((await call('9','1')).status,409);assert.equal(calls,0);
+  assert.equal((await call('8','1')).data.event,'delivered');
+  assert.equal(db.prepare('SELECT provider_event FROM fiz_document_emails WHERE id=1').get().provider_event,'delivered');
+  response={...response,to:['different@example.test'],last_event:'bounced'};
+  assert.equal((await call('8','1')).status,409);
+  assert.equal(db.prepare('SELECT provider_event FROM fiz_document_emails WHERE id=1').get().provider_event,'delivered');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fiz_document_emails').get().n,1);
+ }finally{db.close();}
+});

@@ -9,6 +9,7 @@
  const base='/api/fiz/';
  const pdf=(id,env)=>'<a class="btn btn-ghost btn-sm" target="_blank" rel="noopener noreferrer" href="/api/fiz/pdf/'+encodeURIComponent(id)+'?environment='+encodeURIComponent(env)+'">PDF</a>';
  const button=(act,txt,cls='ghost',disabled=false,extra='')=>'<button type="button" class="btn btn-'+cls+' btn-sm" data-fiz-action="'+act+'" '+(disabled?'disabled ':'')+extra+'>'+txt+'</button>';
+ const deliveryLabel=event=>({delivered:'Entregue ao servidor de email',sent:'Enviado · entrega pendente',delivery_delayed:'Entrega atrasada',bounced:'Rejeitado pelo destino',complained:'Marcado como spam',suppressed:'Suprimido pelo Resend',failed:'Falha de entrega',opened:'Abertura registada',clicked:'Clique registado',scheduled:'Agendado',canceled:'Cancelado',queued:'Em fila'})[event]||event||'Por verificar';
  const warning=txt=>'<div class="card" style="border-left:3px solid #e3a72d;margin-bottom:12px;padding:14px">'+safe(txt)+'</div>';
  const headers=()=>section==='quote-detail'?'<div class="page-head"><div><h1>Faturação do orçamento</h1></div></div>':'<div class="page-head"><div><h1>Faturação</h1><p class="lede">Documentos, recibos e avenças existentes no FIZ.</p></div></div>'+
   '<div class="seg" style="margin-bottom:16px;flex-wrap:wrap">'+[['documents','Documentos'],['schedules','Subscrições FIZ'],['settings','Configuração']].map(([key,title])=>'<button class="seg-btn '+(section===key?'active':'')+'" data-fiz-action="section" data-key="'+key+'">'+title+'</button>').join('')+'</div>';
@@ -78,7 +79,7 @@
    html+='</div>';
   }
   if(data.historical&&note?.remote_id)html+='<div class="card"><h3>Nota de crédito de teste</h3><p>'+safe(note.number||'')+' · '+label(note.state)+'</p>'+pdf(note.remote_id,'sandbox')+(note.state==='ISSUED'?' '+emailButton(note.remote_id):'')+'</div>';
-  html+='<div class="card" style="margin-top:15px"><h3>Histórico de emails deste documento de teste</h3><p class="lede">Enviados exclusivamente para o endereço interno configurado. Aceitação pelo Resend não confirma entrega.</p>'+table(['Data','Documento','Destinatário','Estado'],selectedEmails.map(e=>'<tr><td>'+safe(fmtDate(e.created_at))+'</td><td>'+label(e.kind)+'</td><td>'+safe(e.recipient)+'</td><td>'+safe(({ACCEPTED:'Aceite pelo Resend',REVIEW:'Por confirmar',FAILED:'Falhou',SENDING:'Em envio'})[e.state]||e.state)+'</td></tr>'))+'</div>';
+  html+='<div class="card" style="margin-top:15px"><h3>Histórico de emails deste documento de teste</h3><p class="lede">Enviados exclusivamente para o endereço interno configurado. Aceitação pelo Resend não confirma entrega.</p>'+table(['Data','Documento','Destinatário','Envio','Entrega',''],selectedEmails.map(e=>'<tr><td>'+safe(fmtDate(e.created_at))+'</td><td>'+label(e.kind)+'</td><td>'+safe(e.recipient)+'</td><td>'+safe(({ACCEPTED:'Aceite pelo Resend',REVIEW:'Por confirmar',FAILED:'Falhou',SENDING:'Em envio'})[e.state]||e.state)+'</td><td><span id="fiz-email-event-'+Number(e.id)+'">'+safe(deliveryLabel(e.provider_event))+'</span></td><td>'+(e.provider_id&&e.state==='ACCEPTED'?button('emailStatus','Verificar entrega','ghost',false,'data-id="'+Number(e.id)+'"'):'')+'</td></tr>'))+'</div>';
   return html;
  }
  async function view(main){
@@ -138,6 +139,12 @@
    if(action==='scheduledDocs'){scheduleFilter=decodeURIComponent(b.dataset.key);section='documents';offset=0;search='';return view(main);}
    b.disabled=true;
    try{
+    if(action==='emailStatus'){
+     const result=await api(base+'quotes/'+Number(selectedQuote)+'/email-status/'+Number(b.dataset.id));
+     const el=main.querySelector('#fiz-email-event-'+Number(b.dataset.id));
+     if(el)el.textContent=deliveryLabel(result.event);
+     toast(deliveryLabel(result.event),'check');return;
+    }
     if(action==='newCycle'||action==='clearSandbox'){
      const archive=action==='clearSandbox';
      const message=archive?'Limpar o histórico visível deste orçamento em Sandbox? Os documentos anteriores ficam arquivados no portal e não são apagados do FIZ. Nenhum documento real será alterado.':'Iniciar um novo ciclo de teste neste orçamento? Os documentos anteriores continuam no histórico. Nenhuma fatura ou pagamento real será alterado.';
@@ -196,7 +203,7 @@
      const result=await api(base+'quotes/'+Number(selectedQuote)+'/'+action,{method:'POST',body});
      if(action==='prepare'&&result.invoice_id)selectedInvoice=result.invoice_id;
     }
-    toast('Operação concluída.','check');await view(main);
+    toast(action==='email'?'Email aceite pelo Resend. Consulte Verificar entrega no histórico.':'Operação concluída.','check');await view(main);
    }catch(e){toast(e.message,'cancel');await view(main);}
    finally{b.disabled=false;}
   });
