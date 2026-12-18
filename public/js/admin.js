@@ -3288,6 +3288,10 @@ async function openAnnouncementEmail(id) {
   panel.innerHTML = `
     <div class="field"><label>Assunto</label><div style="font-weight:600;">${escapeHtml(data.subject)}</div></div>
     <iframe title="Pré-visualização do template DUIT" sandbox="" style="border:1px solid #e5e5e5;width:100%;height:380px;border-radius:10px;" id="ann-email-preview"></iframe>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;">
+      <button id="ann-email-test" type="button" class="btn btn-ghost">Enviar email de teste</button>
+      <span class="lede" id="ann-email-test-status" role="status">Apenas para info@duit.pt</span>
+    </div>
     <div class="field" style="margin-top:16px;">
       <label>Destinatários · ${data.clients.length} clientes ativos com email válido</label>
       <label style="display:flex;align-items:center;gap:8px;"><input type="checkbox" id="ann-email-all" checked style="width:18px;height:18px;"> Todos os clientes ativos disponíveis</label>
@@ -3303,13 +3307,30 @@ async function openAnnouncementEmail(id) {
   const all = panel.querySelector('#ann-email-all');
   const boxes = Array.from(panel.querySelectorAll('.ann-recipient'));
   const send = panel.querySelector('#ann-email-send');
+  const test = panel.querySelector('#ann-email-test');
+  const testStatus = panel.querySelector('#ann-email-test-status');
+  let testing = false;
+  let sending = false;
+  test.onclick = async () => {
+    if (testing || sending || !await window.duitConfirm('Enviar uma cópia de teste apenas para info@duit.pt?')) return;
+    if (testing || sending) return;
+    testing = true; test.disabled = true; send.disabled = true;
+    testStatus.textContent = 'A enviar teste…';
+    try {
+      const result = await api('/api/admin/announcements/' + id + '/email/test',{method:'POST',body:{confirm:true,preview_version:data.version}});
+      if (!result.sent) throw new Error('Teste não confirmado.');
+      testStatus.textContent = 'Teste aceite pelo serviço de email. Verifique info@duit.pt.';
+      toast('Email de teste enviado para info@duit.pt.', 'check');
+    } catch (e) { testStatus.textContent = e.message; toast(e.message, 'cancel'); }
+    finally { testing = false; test.disabled = sending; refresh(); }
+  };
   const count = panel.querySelector('#ann-email-count');
   const refresh = () => {
     const n = boxes.filter(c => c.checked).length;
     all.checked = n > 0 && n === boxes.length;
     all.indeterminate = n > 0 && n < boxes.length;
-    all.disabled = !boxes.length;
-    send.disabled = !n;
+    all.disabled = sending || !boxes.length;
+    send.disabled = sending || testing || !n;
     count.textContent = n + ' selecionado(s)';
   };
   all.onchange = () => { boxes.forEach(c => c.checked = all.checked); refresh(); };
@@ -3317,8 +3338,9 @@ async function openAnnouncementEmail(id) {
   refresh();
   send.onclick = async () => {
     const ids = boxes.filter(c => c.checked).map(c => Number(c.value));
-    if (!ids.length || !await window.duitConfirm('Enviar este email para ' + ids.length + ' cliente(s) selecionado(s)?')) return;
-    send.disabled = true; all.disabled = true; boxes.forEach(c => c.disabled = true);
+    if (sending || testing || !ids.length || !await window.duitConfirm('Enviar este email para ' + ids.length + ' cliente(s) selecionado(s)?')) return;
+    if (sending || testing) return;
+    sending = true; test.disabled = true; send.disabled = true; all.disabled = true; boxes.forEach(c => c.disabled = true);
     try {
       for (let i=0; i<ids.length; i+=10) {
         count.textContent = 'A processar ' + Math.min(i+10,ids.length) + ' de ' + ids.length + '…';
@@ -3438,6 +3460,7 @@ async function viewNotifications(main) {
   const rows = await api('/api/notifications');
   const kindMap = {
     announcement: { cls: 'accent', label: 'Anúncio DUIT' },
+    announcement_test: { cls: 'muted', label: 'Anúncio · Teste' },
     welcome: { cls: 'ok',     label: 'Boas-vindas' },
     welcome_after_conversion: { cls: 'ok', label: 'Conversão' },
     project_created: { cls: 'accent', label: 'Projeto criado' },

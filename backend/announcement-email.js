@@ -32,6 +32,29 @@ module.exports = function registerAnnouncementEmail(app, db, requireAdmin, {T, d
     const message = T.announcement({subject:a.email_subject, content:a.body});
     res.json({subject:message.subject, html:message.html, version:version(a), clients:clients(), deliveries:history(a.id)});
   });
+  // Testes exclusivamente para a caixa interna DUIT. Não reservam destinatários
+  // nem alteram o histórico de envios aos clientes.
+  let testBusy = false;
+  let lastTest = 0;
+  app.post('/api/admin/announcements/:id/email/test', requireAdmin, async (req,res) => {
+    const a = find(req.params.id);
+    if (!a) return res.status(404).json({error:'Anúncio de email não encontrado.'});
+    const {confirm, preview_version} = req.body || {};
+    if (confirm !== true) return res.status(400).json({error:'Confirme o envio de teste.'});
+    if (preview_version !== version(a)) return res.status(409).json({error:'O anúncio foi alterado. Atualize a pré-visualização.'});
+    if (!process.env.RESEND_API_KEY) return res.status(503).json({error:'Envio de email não configurado.'});
+    if (testBusy || Date.now() - lastTest < 10000) return res.status(429).json({error:'Aguarde 10 segundos antes de repetir o teste.'});
+    const message = T.announcement({subject:a.email_subject, content:a.body});
+    testBusy = true;
+    lastTest = Date.now();
+    try {
+      const result = await deliver(db,{...message,subject:'[TESTE] '+message.subject,to:'info@duit.pt',kind:'announcement_test',idempotencyKey:'duit-ann-test-'+crypto.randomUUID()});
+      if (!result.sent) return res.status(502).json({error:result.status === 'suppressed' ? 'O endereço interno está suprimido nas preferências de email.' : 'Não foi possível enviar o teste: '+String(result.error || result.status || 'erro desconhecido').slice(0,300)});
+      res.json({sent:true,to:'info@duit.pt'});
+    } catch (e) {
+      res.status(502).json({error:'Não foi possível enviar o teste. Verifique a caixa de email antes de repetir.'});
+    } finally { testBusy = false; }
+  });
   app.post('/api/admin/announcements/:id/email/send', requireAdmin, async (req,res) => {
     const a = find(req.params.id);
     if (!a) return res.status(404).json({error:'Anúncio de email não encontrado.'});
