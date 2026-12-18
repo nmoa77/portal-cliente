@@ -1576,6 +1576,37 @@ async function sendQuoteEmail(quoteId, kind='quote_sent') {
   return { ...delivery, public_token:publicToken };
 }
 
+// Admin-only indicators: documents and accepted email attempts from the active sandbox cycle.
+function quoteFizSendStates(db){
+  const tables=['fiz_invoices','fiz_invoice_receipts','fiz_test_cycles','fiz_document_emails'];
+  if(!tables.every(name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)))return new Map();
+  const rows=db.prepare(`
+    WITH active AS (
+      SELECT i.id,i.quote_id,i.remote_id,i.state,i.snapshot FROM fiz_invoices i
+      LEFT JOIN fiz_test_cycles c ON c.quote_id=i.quote_id
+      WHERE i.test_cycle=COALESCE(c.cycle,1)
+    ), documents AS (
+      SELECT quote_id,remote_id,'INVOICE' AS kind FROM active
+      WHERE state='ISSUED' AND json_extract(snapshot,'$.type')='INVOICE'
+      UNION ALL
+      SELECT r.quote_id,r.remote_id,'RECEIPT' FROM fiz_invoice_receipts r
+      JOIN active i ON i.id=r.invoice_id AND i.quote_id=r.quote_id WHERE r.state='ISSUED'
+    ), sent AS (
+      SELECT DISTINCT quote_id,remote_id,kind FROM fiz_document_emails
+      WHERE state='ACCEPTED' AND COALESCE(provider_event,'') NOT IN ('failed','bounced','suppressed','canceled','complained')
+    )
+    SELECT d.quote_id,d.kind,COUNT(*) AS total,COUNT(s.remote_id) AS sent
+    FROM documents d LEFT JOIN sent s ON s.quote_id=d.quote_id AND s.remote_id=d.remote_id AND s.kind=d.kind
+    GROUP BY d.quote_id,d.kind
+  `).all();
+  const result=new Map();
+  for(const row of rows){
+    if(!result.has(row.quote_id))result.set(row.quote_id,{invoice:{total:0,sent:0},receipt:{total:0,sent:0}});
+    result.get(row.quote_id)[row.kind==='INVOICE'?'invoice':'receipt']={total:Number(row.total),sent:Number(row.sent)};
+  }
+  return result;
+}
+
 app.get('/api/quotes', requireAuth, async (req, res) => {
   const where = req.user.role === 'admin' ? '' : 'WHERE q.user_id=?';
   const params = req.user.role === 'admin' ? [] : [req.user.id];
@@ -1611,12 +1642,16 @@ app.get('/api/quotes', requireAuth, async (req, res) => {
       ORDER BY COALESCE(q.sent_at,'') DESC, q.id DESC`
   ).all(...params);
 
+  let fizSendStates=null;
+  if(req.user.role==='admin'){
+    try{fizSendStates=quoteFizSendStates(db);}catch(e){console.warn('quote FIZ email indicators:',e.message);}
+  }
   const enriched = quotes.map(q => {
     const iva = +(Number(q.subtotal||0) * IVA_RATE).toFixed(2);
     const total = +(Number(q.subtotal||0) + iva).toFixed(2);
     const paid=+Number(q.paid_total||0).toFixed(2);
     const balance=+Math.max(0,total-paid).toFixed(2);
-    return { ...q, iva, total, paid_total:paid, balance, unseen_response: !!(q.responded_at && !q.seen_by_admin_at) };
+    return { ...q, iva, total, paid_total:paid, balance, unseen_response: !!(q.responded_at && !q.seen_by_admin_at), ...(req.user.role==='admin'?{fiz_send_state:fizSendStates?(fizSendStates.get(q.id)||{invoice:{total:0,sent:0},receipt:{total:0,sent:0}}):null}:{}) };
   });
   res.json(enriched);
 });

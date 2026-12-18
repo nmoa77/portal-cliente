@@ -1986,6 +1986,12 @@ async function viewQuotes(main) {
     return `<span class="pill warn">Por pagar</span><div style="font-size:11px;color:var(--muted);margin-top:3px">Falta ${fmtMoney(q.total)}</div>`;
   };
 
+  const documentCheck=(q,kind)=>{
+    const info=q.fiz_send_state?.[kind],total=Number(info?.total||0),sent=Number(info?.sent||0);
+    const green=total>0&&sent===total;
+    const label=!info?'Estado de envio indisponível':total===0?'Nenhum documento emitido neste ciclo de teste':sent+' de '+total+' documento(s) de teste enviados';
+    return '<span role="img" aria-label="'+escapeHtml(label)+'" title="'+escapeHtml(label)+'" style="display:inline-block;font-size:21px;font-weight:700;line-height:1;color:'+(green?'#16a34a':'#d1d5db')+'">✓</span>';
+  };
   main.innerHTML = `
     <div class="page-head">
       <div>
@@ -2009,7 +2015,7 @@ async function viewQuotes(main) {
         <table class="table">
           <thead><tr>
             <th>Orçamento</th><th>Cliente</th><th>Total</th>
-            <th>Email</th><th>Cliente viu</th><th>Estado</th><th>Pagamento</th><th style="text-align:right">Ações</th>
+            <th>Email</th><th>Cliente viu</th><th>Estado</th><th>Pagamento</th><th title="Envio de faturas de teste" style="text-align:center">Fatura<small style="display:block;color:var(--muted);font-weight:400">Teste</small></th><th title="Envio de recibos de teste" style="text-align:center">Recibo<small style="display:block;color:var(--muted);font-weight:400">Teste</small></th><th style="text-align:right">Ações</th>
           </tr></thead>
           <tbody>
           ${rows.map(q=>{
@@ -2026,6 +2032,8 @@ async function viewQuotes(main) {
               <td>${viewState(q)}</td>
               <td>${statusPill(q.status)}${q.responded_at?`<div style="font-size:11px;color:var(--muted);margin-top:3px">${fmtDate(q.responded_at)}</div>`:''}</td>
               <td>${paymentState(q)}</td>
+              <td style="text-align:center">${documentCheck(q,'invoice')}</td>
+              <td style="text-align:center">${documentCheck(q,'receipt')}</td>
               <td style="text-align:right">
                 <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:220px">
                 ${preview?`<button class="btn btn-ghost btn-sm" title="Ver como cliente" onclick="window.open('${preview}','_blank')">Ver orçamento</button>`:''}
@@ -2192,6 +2200,7 @@ async function openQuotePayments(id){
       try{
         await api('/api/fiz/quotes/'+Number(id)+'/email',{method:'POST',body:{confirm:true,invoice_id:invoiceId,remote_id:remoteId}});
         toast('Email aceite pelo Resend. Consulte a entrega no histórico de faturação.','check');
+        if(state.view==='quotes')await go('quotes');
       }catch(err){toast(err.message,'cancel');}
       finally{btn.textContent='Enviar PDF de teste';fizBusy=false;refreshFizButtons();}
     });
@@ -2215,6 +2224,7 @@ async function openQuotePayments(id){
     try{
       await api('/api/fiz/quotes/'+Number(id)+'/new-cycle',{method:'POST',body:{confirm:true,test_cycle:billing.test_cycle}});
       await loadFizInfo();toast('Novo ciclo de teste iniciado.','check');
+      if(state.view==='quotes')await go('quotes');
     }catch(err){toast(err.message,'cancel');await loadFizInfo();}
     finally{fizBusy=false;refreshFizButtons();}
   };
@@ -2228,6 +2238,7 @@ async function openQuotePayments(id){
       const issued=await issueQuotePaymentTestInvoice(api,Number(id),gross,cae,cycle,msg=>{fizSummary.textContent=msg;});
       showFizInfo(issued);
       toast('Fatura de teste emitida: '+issued.document.number,'check');
+      if(state.view==='quotes')await go('quotes');
     }catch(err){
       toast(err.message,'cancel');await loadFizInfo();
       if(billing?.reserved)fizSummary.textContent='A emissão ficou pendente. Consulte a faturação antes de repetir.';
