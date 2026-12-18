@@ -2030,7 +2030,7 @@ async function viewQuotes(main) {
                 ${q.status==='draft'
                   ?`<button class="btn btn-yellow btn-sm" onclick="sendQuote(${q.id})">Enviar</button>`
                   :`<button class="btn btn-icon" title="Reenviar email" onclick="resendQuote(${q.id})">${svg('arrow')}</button>`}
-                ${q.status==='accepted'?`<button class="btn btn-icon" title="Pagamentos" onclick="openQuotePayments(${q.id})">€</button> <button class="btn btn-ghost btn-sm" onclick="duitOpenFizQuote(${q.id})">Faturar</button>`:''}
+                ${q.status==='accepted'?`<button class="btn btn-icon" title="Pagamentos e faturação" onclick="openQuotePayments(${q.id})">€</button>`:''}
                 <button class="btn btn-icon" title="Editar" onclick="openEditQuote(${q.id})">${svg('edit')}</button>
               </td>
             </tr>`;
@@ -2050,6 +2050,26 @@ async function sendQuote(id){
   }catch(err){toast(err.message,'cancel')}
 }
 
+// Uses the existing sandbox endpoints, including reconciliation and duplicate guards.
+async function issueQuotePaymentTestInvoice(request,quoteId,grossCents,cae,testCycle,onProgress=()=>{}){
+  const path='/api/fiz/quotes/'+encodeURIComponent(String(quoteId));
+  onProgress('A preparar fatura de teste…');
+  const prepared=await request(path+'/prepare',{method:'POST',body:{confirm:true,type:'INVOICE',gross_cents:grossCents,cae,test_cycle:testCycle}});
+  if(!Number.isSafeInteger(Number(prepared.invoice_id))||Number(prepared.invoice_id)<=0)throw Error('Rascunho não confirmado. Consulte a faturação antes de repetir.');
+  const id=Number(prepared.invoice_id);
+  const read=()=>request(path+'?invoice_id='+id);
+  onProgress('A confirmar os valores com o FIZ…');
+  const draft=await read();
+  if(draft.document?.id!==id||draft.document.snapshot?.total!==grossCents||!draft.remote?.matches||!draft.remote?.unchanged)throw Error('Rascunho por reconciliar. Consulte a faturação antes de repetir.');
+  if(draft.document.state!=='ISSUED'){
+    if(draft.document.state!=='DRAFT'||draft.remote.status!=='DRAFT'||!draft.remote.revision)throw Error('Rascunho não disponível para emissão. Consulte a faturação.');
+    onProgress('A emitir fatura de teste…');
+    await request(path+'/issue',{method:'POST',body:{confirm:true,invoice_id:id,revision:draft.remote.revision}});
+  }
+  const issued=await read();
+  if(issued.document?.id!==id||issued.document.state!=='ISSUED'||issued.document.snapshot?.total!==grossCents||!issued.document.remote_id||!issued.document.number||!issued.remote?.matches)throw Error('Emissão por confirmar. Consulte a faturação antes de repetir.');
+  return issued;
+}
 async function openQuotePayments(id){
   let q;
   try{q=await api(`/api/quotes/${id}`)}catch(err){toast(err.message,'cancel');return}
@@ -2058,8 +2078,8 @@ async function openQuotePayments(id){
   wrap.className='overlay open';wrap.id='modal-quote-payments';
   wrap.innerHTML=`<div class="modal" style="max-width:720px">
     <div style="display:flex;justify-content:space-between;gap:14px;align-items:start">
-      <div><div class="eyebrow">Pagamentos</div><h3 style="margin:4px 0">${escapeHtml(q.number)} · ${escapeHtml(q.title)}</h3></div>
-      <button class="btn btn-icon" onclick="document.getElementById('modal-quote-payments').remove()">✕</button>
+      <div><div class="eyebrow">Pagamentos e faturação</div><h3 style="margin:4px 0">${escapeHtml(q.number)} · ${escapeHtml(q.title)}</h3></div>
+      <button id="qp-close" class="btn btn-icon" type="button" onclick="document.getElementById('modal-quote-payments').remove()">✕</button>
     </div>
     <div class="grid g-3" style="margin:18px 0">
       <div class="card" style="padding:14px"><small style="color:var(--muted)">Total</small><b style="display:block;font-size:20px">${fmtMoney(q.total)}</b></div>
@@ -2079,12 +2099,24 @@ async function openQuotePayments(id){
       <div style="font-size:12px;color:var(--muted);margin-top:-2px;margin-bottom:12px">
         Pode indicar percentagem ou valor. O outro campo é calculado automaticamente sobre o total do orçamento.
       </div>
-      <div class="modal-actions"><button class="btn btn-yellow" type="submit">Registar pagamento</button></div>
+      <div class="modal-actions"><button id="qp-register" class="btn btn-ghost" type="submit">Registar pagamento</button></div>
     </form>
+    <div style="margin-top:16px;border-top:1px solid var(--line-2);padding-top:14px;">
+      <h4 style="margin:0 0 6px;">Faturação · Sandbox</h4>
+      <p class="lede" id="qp-fiz-summary" role="status">A verificar saldo disponível para faturar…</p>
+      <div id="qp-fiz-cae-wrap" class="field" hidden style="display:none;"><label for="qp-fiz-cae">CAE</label><select id="qp-fiz-cae"></select></div>
+      <div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap;">
+        <button id="qp-fiz-detail" class="btn btn-ghost btn-sm" type="button">Consultar faturas</button>
+        <button id="qp-fiz-cycle" class="btn btn-ghost btn-sm" type="button" hidden disabled>Novo ciclo de teste</button>
+        <button id="qp-fiz-issue" class="btn btn-yellow" type="button" disabled>Faturar valor indicado · teste</button>
+      </div>
+      <div id="qp-fiz-result" style="margin-top:8px;" aria-live="polite"></div>
+      <p class="lede" style="font-size:12px;margin-top:8px;">Faturar utiliza o valor indicado acima, sem registar outro pagamento, emitir recibo ou enviar email automaticamente. Sem validade fiscal.</p>
+    </div>
     <div style="margin-top:18px;border-top:1px solid var(--line-2);padding-top:12px">
       ${(q.payments||[]).length?(q.payments||[]).map(p=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line-2)">
         <div><strong>${fmtMoney(p.amount)}</strong><div style="font-size:11px;color:var(--muted)">${fmtDate(p.paid_at)}${p.method?' · '+escapeHtml(p.method):''}${p.note?' · '+escapeHtml(p.note):''}</div></div>
-        <button class="btn btn-icon" onclick="deleteQuotePayment(${q.id},${p.id})">${svg('trash')}</button>
+        <div style="display:flex;align-items:center;gap:6px;"><button type="button" class="btn btn-ghost btn-sm qp-pick-payment" data-cents="${Math.round(Number(p.amount)*100)}">Usar valor</button><button class="btn btn-icon qp-delete-payment" onclick="deleteQuotePayment(${q.id},${p.id})">${svg('trash')}</button></div>
       </div>`).join(''):'<div class="empty">Ainda não há pagamentos registados.</div>'}
     </div>
   </div>`;
@@ -2092,23 +2124,108 @@ async function openQuotePayments(id){
   document.getElementById('qp-date').value=new Date().toISOString().slice(0,10);
   const pctEl=document.getElementById('qp-percent');
   const amtEl=document.getElementById('qp-amount');
+  const issueBtn=wrap.querySelector('#qp-fiz-issue'),cycleBtn=wrap.querySelector('#qp-fiz-cycle'),detailBtn=wrap.querySelector('#qp-fiz-detail');
+  const caeEl=wrap.querySelector('#qp-fiz-cae'),caeWrap=wrap.querySelector('#qp-fiz-cae-wrap'),fizSummary=wrap.querySelector('#qp-fiz-summary'),fizResult=wrap.querySelector('#qp-fiz-result');
+  const registerBtn=wrap.querySelector('#qp-register'),closeBtn=wrap.querySelector('#qp-close');
+  let billing=null,fizBusy=false,paymentBusy=false;
+  const amountCents=()=>Math.round(Number(amtEl.value)*100);
+  const amountValid=()=>amtEl.value.trim()!==''&&Number.isSafeInteger(amountCents())&&amountCents()>0;
+  const ready=()=>billing?.config?.sandboxReady&&billing.snapshot&&!billing.blocker&&!billing.connectionError&&!billing.reserved&&billing.remaining>0;
+  function refreshFizButtons(){
+    issueBtn.disabled=Boolean(fizBusy||paymentBusy||!ready()||!amountValid()||amountCents()>billing?.remaining||!caeEl.value);
+    cycleBtn.disabled=Boolean(fizBusy||paymentBusy||!billing?.canStartCycle||!billing?.config?.sandboxReady||billing?.remaining!==0);
+    detailBtn.disabled=fizBusy||paymentBusy;
+    registerBtn.disabled=fizBusy||paymentBusy;
+    closeBtn.disabled=fizBusy||paymentBusy;
+    pctEl.disabled=amtEl.disabled=caeEl.disabled=fizBusy||paymentBusy;
+    wrap.querySelectorAll('.qp-pick-payment,.qp-delete-payment').forEach(b=>b.disabled=fizBusy||paymentBusy);
+    issueBtn.textContent=amountValid()?'Faturar '+fmtMoney(amountCents()/100)+' · teste':'Faturar valor indicado · teste';
+  }
+  function showFizInfo(data){
+    billing=data;
+    const previous=caeEl.value;
+    caeEl.replaceChildren();
+    const caes=Array.isArray(data.caes)?data.caes:[];
+    if(caes.length!==1)caeEl.add(new Option('Selecionar CAE',''));
+    caes.forEach(v=>caeEl.add(new Option(String(v),String(v))));
+    if(caes.includes(previous))caeEl.value=previous;
+    if(caes.length===1)caeEl.value=String(caes[0]);
+    caeWrap.hidden=caes.length<2;caeWrap.style.display=caes.length<2?'none':'';
+    cycleBtn.hidden=!(data.canStartCycle&&data.remaining===0);
+    cycleBtn.style.display=cycleBtn.hidden?'none':'';
+    if(data.connectionError||data.blocker)fizSummary.textContent=data.connectionError||data.blocker;
+    else if(!data.config?.sandboxReady)fizSummary.textContent='Configure a ligação Sandbox no módulo Faturação.';
+    else if(data.reserved)fizSummary.textContent='Há uma fatura pendente. Utilize Consultar faturas para a concluir.';
+    else if(!caes.length)fizSummary.textContent='Não foi possível confirmar o CAE no FIZ.';
+    else if(!data.remaining)fizSummary.textContent='Ciclo '+data.test_cycle+' concluído. Inicie outro ciclo para repetir o teste.';
+    else fizSummary.textContent='Ciclo de teste '+data.test_cycle+' · disponível para faturar: '+fmtMoney(data.remaining/100)+'.';
+    const doc=data.document;
+    if(doc?.state==='ISSUED'&&doc.remote_id){
+      const pdfUrl='/api/fiz/pdf/'+encodeURIComponent(doc.remote_id)+'?environment=sandbox';
+      fizResult.innerHTML='<div class="card" style="padding:10px;"><strong>Fatura de teste emitida · '+escapeHtml(doc.number||'')+'</strong><div>'+fmtMoney(doc.snapshot.total/100)+' · <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(pdfUrl)+'">Ver PDF</a></div></div>';
+    }else if(doc?.state)fizResult.textContent='Documento de teste: '+(doc.state==='DRAFT'?'rascunho por emitir':'por confirmar')+'. Consulte a faturação.';
+    else fizResult.textContent='';
+    refreshFizButtons();
+  }
+  async function loadFizInfo(){
+    try{
+      const data=await api('/api/fiz/quotes/'+Number(id));
+      if(wrap.isConnected)showFizInfo(data);
+    }catch(err){
+      billing=null;fizSummary.textContent='Faturação indisponível: '+err.message;refreshFizButtons();
+    }
+  }
+  detailBtn.onclick=()=>{if(fizBusy||paymentBusy)return;wrap.remove();duitOpenFizQuote(Number(id));};
+  caeEl.onchange=refreshFizButtons;
+  cycleBtn.onclick=async()=>{
+    if(cycleBtn.disabled||!await window.duitConfirm('Iniciar um novo ciclo de teste neste orçamento? Os documentos anteriores ficam no histórico. Não altera pagamentos reais.'))return;
+    if(fizBusy||paymentBusy)return;
+    fizBusy=true;refreshFizButtons();
+    try{
+      await api('/api/fiz/quotes/'+Number(id)+'/new-cycle',{method:'POST',body:{confirm:true,test_cycle:billing.test_cycle}});
+      await loadFizInfo();toast('Novo ciclo de teste iniciado.','check');
+    }catch(err){toast(err.message,'cancel');await loadFizInfo();}
+    finally{fizBusy=false;refreshFizButtons();}
+  };
+  issueBtn.onclick=async()=>{
+    if(issueBtn.disabled)return;
+    const gross=amountCents(),cae=caeEl.value,cycle=billing.test_cycle;
+    if(!await window.duitConfirm('Emitir uma fatura de teste de '+fmtMoney(gross/100)+' (IVA incluído), apenas na Sandbox? Não regista pagamento nem envia email.'))return;
+    if(fizBusy||paymentBusy||gross!==amountCents()||cae!==caeEl.value||cycle!==billing?.test_cycle)return;
+    fizBusy=true;refreshFizButtons();fizResult.textContent='';
+    try{
+      const issued=await issueQuotePaymentTestInvoice(api,Number(id),gross,cae,cycle,msg=>{fizSummary.textContent=msg;});
+      showFizInfo(issued);
+      toast('Fatura de teste emitida: '+issued.document.number,'check');
+    }catch(err){
+      toast(err.message,'cancel');await loadFizInfo();
+      if(billing?.reserved)fizResult.textContent='A emissão ficou pendente. Consulte a faturação antes de repetir.';
+    }finally{fizBusy=false;refreshFizButtons();}
+  };
+  wrap.querySelectorAll('.qp-pick-payment').forEach(b=>b.onclick=()=>{
+    if(fizBusy||paymentBusy)return;
+    amtEl.value=(Number(b.dataset.cents)/100).toFixed(2);
+    amtEl.dispatchEvent(new Event('input',{bubbles:true}));
+  });
   let syncingPayment=false;
   pctEl?.addEventListener('input',()=>{
     if(syncingPayment)return;
     syncingPayment=true;
     const pct=Number(pctEl.value||0);
     amtEl.value=pct>0?((Number(q.total||0)*pct)/100).toFixed(2):'';
-    syncingPayment=false;
+    syncingPayment=false;refreshFizButtons();
   });
   amtEl?.addEventListener('input',()=>{
     if(syncingPayment)return;
     syncingPayment=true;
     const amt=Number(amtEl.value||0),total=Number(q.total||0);
     pctEl.value=amt>0&&total>0?((amt/total)*100).toFixed(2):'';
-    syncingPayment=false;
+    syncingPayment=false;refreshFizButtons();
   });
   document.getElementById('quotePaymentForm').addEventListener('submit',async e=>{
     e.preventDefault();
+    if(fizBusy||paymentBusy)return;
+    paymentBusy=true;refreshFizButtons();
     try{
       await api(`/api/quotes/${id}/payments`,{method:'POST',body:{
         amount:Number(document.getElementById('qp-amount').value||0),
@@ -2121,7 +2238,9 @@ async function openQuotePayments(id){
       await openQuotePayments(id);
       go('quotes');
     }catch(err){toast(err.message,'cancel')}
+    finally{paymentBusy=false;refreshFizButtons();}
   });
+  refreshFizButtons();loadFizInfo();
 }
 
 async function deleteQuotePayment(quoteId,paymentId){
