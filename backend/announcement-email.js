@@ -12,6 +12,12 @@ module.exports = function registerAnnouncementEmail(app, db, requireAdmin, {T, d
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (announcement_id,email)
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS announcement_email_tests (
+    id TEXT PRIMARY KEY, announcement_id INTEGER NOT NULL, subject TEXT NOT NULL,
+    email TEXT NOT NULL, state TEXT NOT NULL, provider_id TEXT, error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
   const find = id => db.prepare("SELECT * FROM announcements WHERE id=? AND channel IN ('email','both')").get(id);
   const clients = () => {
     const seen = new Set();
@@ -26,11 +32,22 @@ module.exports = function registerAnnouncementEmail(app, db, requireAdmin, {T, d
   };
   const version = a => crypto.createHash('sha256').update(JSON.stringify([a.channel,a.email_subject,a.body])).digest('hex');
   const history = id => db.prepare('SELECT email,user_id,name,state,created_at,error FROM announcement_email_deliveries WHERE announcement_id=? ORDER BY created_at DESC,email').all(id);
+  const tests = id => db.prepare('SELECT email,subject,state,created_at,error FROM announcement_email_tests WHERE announcement_id=? ORDER BY created_at DESC,id').all(id);
+  app.get('/api/admin/announcements/email-history', requireAdmin, (req,res) => {
+    const rows = db.prepare(`
+      SELECT d.announcement_id, a.email_subject AS subject, d.email, d.name, d.state, d.created_at, d.error, 'client' AS type
+      FROM announcement_email_deliveries d JOIN announcements a ON a.id=d.announcement_id
+      UNION ALL
+      SELECT announcement_id, subject,email,NULL AS name,state,created_at,error,'test' AS type FROM announcement_email_tests
+      ORDER BY created_at DESC, announcement_id DESC
+    `).all();
+    res.json(rows);
+  });
   app.get('/api/admin/announcements/:id/email', requireAdmin, (req,res) => {
     const a = find(req.params.id);
     if (!a) return res.status(404).json({error:'Anúncio de email não encontrado.'});
     const message = T.announcement({subject:a.email_subject, content:a.body});
-    res.json({subject:message.subject, html:message.html, version:version(a), clients:clients(), deliveries:history(a.id)});
+    res.json({subject:message.subject, html:message.html, version:version(a), clients:clients(), deliveries:history(a.id), tests:tests(a.id)});
   });
   // Testes exclusivamente para a caixa interna DUIT. Não reservam destinatários
   // nem alteram o histórico de envios aos clientes.
@@ -45,14 +62,22 @@ module.exports = function registerAnnouncementEmail(app, db, requireAdmin, {T, d
     if (!process.env.RESEND_API_KEY) return res.status(503).json({error:'Envio de email não configurado.'});
     if (testBusy || Date.now() - lastTest < 10000) return res.status(429).json({error:'Aguarde 10 segundos antes de repetir o teste.'});
     const message = T.announcement({subject:a.email_subject, content:a.body});
+    const attempt = crypto.randomUUID();
+    const subject = '[TESTE] '+message.subject;
+    db.prepare("INSERT INTO announcement_email_tests(id,announcement_id,subject,email,state) VALUES (?,?,?,?,'sending')").run(attempt,a.id,subject,'info@duit.pt');
     testBusy = true;
     lastTest = Date.now();
+    const updateTest = db.prepare("UPDATE announcement_email_tests SET state=?,provider_id=?,error=?,updated_at=datetime('now') WHERE id=?");
     try {
-      const result = await deliver(db,{...message,subject:'[TESTE] '+message.subject,to:'info@duit.pt',kind:'announcement_test',idempotencyKey:'duit-ann-test-'+crypto.randomUUID()});
-      if (!result.sent) return res.status(502).json({error:result.status === 'suppressed' ? 'O endereço interno está suprimido nas preferências de email.' : 'Não foi possível enviar o teste: '+String(result.error || result.status || 'erro desconhecido').slice(0,300)});
-      res.json({sent:true,to:'info@duit.pt'});
-    } catch (e) {
-      res.status(502).json({error:'Não foi possível enviar o teste. Verifique a caixa de email antes de repetir.'});
+      let result;
+      try {
+        result = await deliver(db,{...message,subject,to:'info@duit.pt',kind:'announcement_test',idempotencyKey:'duit-ann-test-'+attempt});
+      } catch (e) { result = {status:'failed',error:e.message}; }
+      const state = result.sent ? 'sent' : result.status === 'suppressed' ? 'suppressed' : 'review';
+      const error = result.error ? String(result.error).slice(0,500) : null;
+      updateTest.run(state,result.id||null,error,attempt);
+      if (!result.sent) return res.status(502).json({error:state === 'suppressed' ? 'O endereço interno está suprimido nas preferências de email.' : 'Não foi possível confirmar o teste. Verifique a caixa de email antes de repetir.'});
+      res.json({sent:true,to:'info@duit.pt',tests:tests(a.id)});
     } finally { testBusy = false; }
   });
   app.post('/api/admin/announcements/:id/email/send', requireAdmin, async (req,res) => {

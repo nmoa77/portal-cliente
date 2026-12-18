@@ -3229,6 +3229,7 @@ async function viewAnnouncements(main) {
         <p class="lede">Comunique com os clientes através de avisos na app, emails com o template DUIT ou ambos.</p>
       </div>
       <div class="page-head-actions">
+        <button class="btn btn-ghost" onclick="openAnnouncementHistory()">Histórico de envios</button>
         <button class="btn btn-yellow" onclick="openNewAnnouncement()">${svg('plus')} Novo anúncio</button>
       </div>
     </div>
@@ -3275,6 +3276,41 @@ async function viewAnnouncements(main) {
   `;
 }
 
+const ANN_EMAIL_STATES = {sent:'Aceite pelo serviço de envio',suppressed:'Não enviado (preferências)',review:'Verificar envio',sending:'Envio pendente / a verificar'};
+function announcementTestHistory(rows) {
+  return rows?.length ? rows.map(d=>`<div style="padding:6px 0;border-bottom:1px solid #eee;font-size:13px;">${escapeHtml(d.email)} · ${fmtDateTime(d.created_at)} · ${escapeHtml(ANN_EMAIL_STATES[d.state]||d.state)}${d.error ? ' · '+escapeHtml(d.error) : ''}</div>`).join('') : '<p class="lede">Ainda sem testes.</p>';
+}
+async function openAnnouncementHistory() {
+  const panel = document.getElementById('ann-history-panel');
+  openModal('modal-announcement-history');
+  panel.textContent = 'A carregar histórico…';
+  let rows;
+  try { rows = await api('/api/admin/announcements/email-history'); }
+  catch(e) { panel.textContent = e.message; return; }
+  panel.innerHTML = `
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+      <input id="ann-history-search" type="search" placeholder="Pesquisar assunto, cliente ou email" style="flex:1;min-width:180px;padding:10px;border:1px solid #ddd;border-radius:8px;">
+      <select id="ann-history-type" style="padding:10px;border:1px solid #ddd;border-radius:8px;"><option value="">Todos os envios</option><option value="client">Clientes</option><option value="test">Testes</option></select>
+      <select id="ann-history-state" style="padding:10px;border:1px solid #ddd;border-radius:8px;"><option value="">Todos os estados</option><option value="sent">Aceites</option><option value="suppressed">Não enviados</option><option value="review">A verificar</option><option value="sending">Pendentes</option></select>
+    </div>
+    <div id="ann-history-count" class="lede"></div>
+    <div id="ann-history-results" style="max-height:55vh;overflow:auto;"></div>`;
+  const search = panel.querySelector('#ann-history-search');
+  const type = panel.querySelector('#ann-history-type');
+  const status = panel.querySelector('#ann-history-state');
+  const render = () => {
+    const q = search.value.trim().toLowerCase();
+    const matches = rows.filter(d => (!type.value || d.type===type.value) && (!status.value || d.state===status.value) && (!q || [d.subject,d.name,d.email].some(v=>String(v||'').toLowerCase().includes(q))));
+    panel.querySelector('#ann-history-count').textContent = matches.length+' registo(s)';
+    panel.querySelector('#ann-history-results').innerHTML = matches.length ? matches.map(d=>`
+      <div style="padding:12px 0;border-bottom:1px solid #eee;overflow-wrap:anywhere;">
+        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><strong>${escapeHtml(d.subject||'Anúncio')}</strong><span class="pill ${d.state==='sent'?'ok':d.state==='review'?'warn':'muted'}">${escapeHtml(ANN_EMAIL_STATES[d.state]||d.state)}</span></div>
+        <div style="font-size:13px;margin-top:4px;">${d.type==='test'?'Teste':'Cliente'} · ${d.name?escapeHtml(d.name)+' · ':''}${escapeHtml(d.email)} · ${fmtDateTime(d.created_at)}</div>
+        ${d.error?`<div style="font-size:12px;color:var(--muted);margin-top:4px;">${escapeHtml(d.error)}</div>`:''}
+      </div>`).join('') : '<p class="lede">Sem registos para os filtros selecionados.</p>';
+  };
+  search.oninput=render; type.onchange=render; status.onchange=render; render();
+}
 async function openAnnouncementEmail(id) {
   const panel = document.getElementById('ann-email-panel');
   openModal('modal-announcement-email');
@@ -3284,7 +3320,7 @@ async function openAnnouncementEmail(id) {
   catch(e) { panel.textContent = e.message; return; }
   const previous = new Set(data.deliveries.map(d => d.email.toLowerCase()));
   const available = data.clients.filter(c => !previous.has(c.email.toLowerCase()));
-  const stateLabels = {sent:'Aceite pelo serviço de envio',suppressed:'Não enviado (preferências)',review:'Verificar envio',sending:'Envio pendente / a verificar'};
+  const stateLabels = ANN_EMAIL_STATES;
   panel.innerHTML = `
     <div class="field"><label>Assunto</label><div style="font-weight:600;">${escapeHtml(data.subject)}</div></div>
     <iframe title="Pré-visualização do template DUIT" sandbox="" style="border:1px solid #e5e5e5;width:100%;height:380px;border-radius:10px;" id="ann-email-preview"></iframe>
@@ -3301,7 +3337,8 @@ async function openAnnouncementEmail(id) {
     </div>
     <p class="lede">As preferências de email são respeitadas. Cada destinatário recebe a sua própria mensagem. Os endereços com histórico não são reenviados automaticamente.</p>
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button id="ann-email-send" type="button" class="btn btn-yellow">Enviar email</button><span id="ann-email-count"></span></div>
-    <div style="margin-top:18px"><h4>Histórico de envio</h4>
+    <div style="margin-top:18px"><h4>Histórico de testes</h4><div id="ann-email-test-history">${announcementTestHistory(data.tests)}</div></div>
+    <div style="margin-top:18px"><h4>Histórico de envio aos clientes</h4>
     ${data.deliveries.length ? data.deliveries.map(d=>`<div style="padding:6px 0;border-bottom:1px solid #eee;font-size:13px;">${escapeHtml(d.name||'')} · ${escapeHtml(d.email)} — ${escapeHtml(stateLabels[d.state]||d.state)} · ${fmtDateTime(d.created_at)}${d.error ? ' · '+escapeHtml(d.error) : ''}</div>`).join('') : '<p class="lede">Ainda sem envios.</p>'}</div>`;
   panel.querySelector('#ann-email-preview').srcdoc = data.html;
   const all = panel.querySelector('#ann-email-all');
@@ -3322,7 +3359,13 @@ async function openAnnouncementEmail(id) {
       testStatus.textContent = 'Teste aceite pelo serviço de email. Verifique info@duit.pt.';
       toast('Email de teste enviado para info@duit.pt.', 'check');
     } catch (e) { testStatus.textContent = e.message; toast(e.message, 'cancel'); }
-    finally { testing = false; test.disabled = sending; refresh(); }
+    finally {
+      try {
+        const updated = await api('/api/admin/announcements/' + id + '/email');
+        if (panel.querySelector('#ann-email-test') === test) panel.querySelector('#ann-email-test-history').innerHTML = announcementTestHistory(updated.tests);
+      } catch (_) {}
+      testing = false; test.disabled = sending; refresh();
+    }
   };
   const count = panel.querySelector('#ann-email-count');
   const refresh = () => {
