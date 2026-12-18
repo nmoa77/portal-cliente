@@ -3251,7 +3251,7 @@ async function viewAnnouncements(main) {
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
                   <h3 style="margin:0; font-family:'Clash Display'; font-size:20px;">${escapeHtml(a.title)}</h3>
                   ${inApp ? `<span class="pill ${st.pill}">${st.label}</span> ${statusPillMap[a.status] || ''} <span class="pill muted">App · ${a.dismissible ? 'dispensável' : 'fixo'}</span>` : ''}
-                  ${byEmail ? `<span class="pill accent">Email · ${a.email_sent || 0} aceite(s)</span>` : ''}
+                  ${byEmail ? `<span class="pill accent">Email · ${a.email_attempts ? (a.email_sent || 0) + ' aceite(s)' : 'Por enviar'}</span>` : ''}
                 </div>
                 <div style="color:var(--muted); font-size:12px; margin-bottom:10px;">
                   Por ${escapeHtml(a.author_name || '—')} · criado ${fmtDateTime(a.created_at)}
@@ -3398,6 +3398,9 @@ async function openAnnouncementEmail(id) {
 
 function annPreview() {
   const channel = document.getElementById('ann-channel').value;
+  const editing = Boolean(document.getElementById('ann-id').value);
+  document.getElementById('ann-submit').textContent = editing ? 'Guardar alterações' :
+    channel === 'email' ? 'Guardar email' : channel === 'both' ? 'Guardar e publicar aviso' : 'Publicar aviso';
   document.getElementById('ann-title-field').hidden = channel === 'email';
   document.getElementById('ann-title').required = channel !== 'email';
   document.getElementById('ann-subject-field').hidden = channel === 'app';
@@ -3423,7 +3426,7 @@ function annPreview() {
 
 function openNewAnnouncement() {
   document.getElementById('modal-announcement-title').textContent = 'Novo anúncio';
-  document.getElementById('ann-submit').textContent = 'Publicar';
+  document.getElementById('ann-submit').textContent = 'Publicar aviso';
   document.getElementById('ann-id').value = '';
   document.getElementById('ann-channel').value = 'app';
   document.getElementById('ann-subject').value = '';
@@ -3819,18 +3822,15 @@ document.addEventListener('submit', async (e) => {
     };
     if ((!body.title && body.channel !== 'email') || !body.body || (body.channel !== 'app' && !body.email_subject)) { toast('Preencha o título/assunto e a mensagem.', 'cancel'); return; }
     try {
-      let savedId = id;
       if (id) {
         await api(`/api/admin/announcements/${id}`, { method: 'PATCH', body });
         toast('Anúncio atualizado.', 'check');
       } else {
-        const result = await api('/api/admin/announcements', { method: 'POST', body });
-        savedId = result.id;
-        toast(body.channel === 'email' ? 'Email guardado para revisão.' : 'Aviso guardado.', 'check');
+        await api('/api/admin/announcements', { method: 'POST', body });
+        toast(body.channel === 'email' ? 'Email guardado. Nenhum email enviado.' : body.channel === 'both' ? 'Aviso publicado na app. Email guardado, sem envio.' : 'Aviso guardado.', 'check');
       }
       closeModal('modal-announcement');
       go('announcements');
-      if (body.channel !== 'app') openAnnouncementEmail(savedId);
     } catch (err) { toast(err.message, 'cancel'); }
     return;
   }
