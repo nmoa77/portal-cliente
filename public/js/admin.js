@@ -2096,7 +2096,7 @@ async function issueQuotePaymentTestInvoice(request,quoteId,grossCents,cae,testC
   if(issued.document?.id!==id||issued.document.state!=='ISSUED'||issued.document.snapshot?.total!==grossCents||(description!=null&&issued.document.snapshot?.description!==description)||!issued.document.remote_id||!issued.document.number||!issued.remote?.matches)throw Error('Emissão por confirmar. Consulte a faturação antes de repetir.');
   return issued;
 }
-async function openQuotePayments(id){
+async function openQuotePayments(id,receiptFocusId=null){
   let q;
   try{q=await api(`/api/quotes/${id}`)}catch(err){toast(err.message,'cancel');return}
   document.getElementById('modal-quote-payments')?.remove();
@@ -2176,7 +2176,7 @@ async function openQuotePayments(id){
       if(!d.can_prepare){el('editor').hidden=true;el('form').textContent='';el('new').textContent='Nova fatura';}
       el('state').innerHTML='<p class="lede">'+(enabled?'Emissão fiscal real ativa · confirmação manual.':'Emissão fiscal real bloqueada · preparação de rascunhos disponível.')+'</p><div class="grid g-3" style="gap:8px;margin:12px 0">'+[['Faturado',d.billed],['Em preparação',d.reserved],['Por faturar',remaining]].map(([label,value])=>'<div class="card" style="padding:10px"><small style="color:var(--muted)">'+label+'</small><b style="display:block;font-size:16px">'+money(value)+'</b></div>').join('')+'</div><p class="lede">Email de envio: '+(d.billing_email?esc(d.billing_email)+(d.billing_email_custom?' · faturação':' · contacto'):'Não configurado. Edite a ficha do cliente.')+'</p><button id="qr-refresh-email" type="button" class="btn btn-ghost btn-sm">Atualizar estados dos envios</button>'+(d.tracking_warning?'<p class="lede" style="color:#9a6600">'+esc(d.tracking_warning)+'</p>':'');
       el('refresh-email').onclick=()=>op(async()=>{await reload(true);if(state.view==='quotes')await go('quotes');});
-      const button=(action,label,invoice,remote='',blocked=false)=>'<button type="button" class="btn btn-sm '+(['issue','receipt'].includes(action)?'btn-yellow':'btn-ghost')+'" data-action="'+action+'" data-invoice="'+invoice+'" data-remote="'+esc(remote)+'" data-blocked="'+blocked+'" '+(blocked?'disabled':'')+'>'+label+'</button>';
+      const button=(action,label,invoice,remote='',blocked=false)=>'<button type="button" class="btn btn-sm '+(['issue','receipt','receipt-payment'].includes(action)?'btn-yellow':'btn-ghost')+'" data-action="'+action+'" data-invoice="'+invoice+'" data-remote="'+esc(remote)+'" data-blocked="'+blocked+'" '+(blocked?'disabled':'')+'>'+label+'</button>';
       el('docs').innerHTML=d.documents.map(x=>{
         const canSend=enabled&&!!d.billing_email&&x.email_status!=='pending';
         let html='<div class="card" style="padding:12px;margin-top:8px"><strong>'+esc(x.state==='ISSUED'?'Fatura '+(x.number||''):x.number||'Rascunho de fatura')+' · '+money(x.total)+'</strong> '+(x.state==='ISSUED'?'<span class="pill ok">Emitida</span>':x.state==='DRAFT'?'<span class="pill warn">Rascunho</span>':'<span class="pill warn">Por confirmar</span>')+'<p class="lede">'+esc(x.description)+' · '+esc(({service:'Serviço',advance:'Adiantamento',final:'Fatura final'})[x.mode]||x.mode)+'</p>';
@@ -2184,7 +2184,8 @@ async function openQuotePayments(id){
         if(x.state==='DRAFT')html+=button('pdf','Ver rascunho PDF',x.id,x.remote_id)+' '+button('issue','Emitir fatura real',x.id,'',!enabled);
         if(x.state==='ISSUED')html+=status(x.email_status)+ ' '+button('pdf','Ver PDF',x.id,x.remote_id)+' '+button('email',hasSend(x.email_status)?'Reenviar email':'Enviar email',x.id,x.remote_id,!canSend)+history(x);
         if(x.receipt_options.length){html+='<div class="field"><label>Pagamento para recibo</label><select data-payment="'+x.id+'">'+x.receipt_options.map(p=>'<option value="'+p.id+'" data-max="'+p.max_cents+'">'+esc(p.date)+' · '+esc(p.method)+' · '+money(p.max_cents)+'</option>').join('')+'</select><label>Valor do recibo (€)</label><input type="number" step="0.01" min="0.01" data-value="'+x.id+'" value="'+(x.receipt_options[0].max_cents/100).toFixed(2)+'"></div>'+button('receipt','Emitir recibo real',x.id,'',!enabled);}
-        if(x.state==='ISSUED'&&x.receipt_remaining>0&&!x.receipt_options.length)html+='<p class="lede" style="font-size:12px;margin-top:8px">Sem pagamento disponível para emitir recibo. Registe o pagamento e o respetivo meio acima.</p>';
+        if(x.state==='ISSUED'&&x.receipt_remaining>0&&!x.receipt_options.length){const pending=d.documents.some(doc=>doc.receipts.some(r=>r.state!=='ISSUED'));html+='<div style="margin-top:10px">'+button('receipt-payment','Emitir recibo real',x.id,'',!enabled||pending)+'</div><p class="lede" style="font-size:12px;margin-top:8px">'+(pending?'Há um recibo por confirmar no FIZ. Reconcilie-o antes de emitir outro.':paymentBalance>0?'Confirme e registe o pagamento recebido para emitir o recibo.':'Não há pagamento elegível disponível. Verifique os pagamentos já registados e os respetivos meios, sem duplicar valores.')+'</p>';}
+        if(x.state==='ISSUED'&&x.receipt_remaining===0)html+='<p class="lede" style="font-size:12px;margin-top:8px">'+(x.receipts.some(r=>r.state!=='ISSUED')?'Recibo por confirmar no FIZ.':'Sem saldo por passar a recibo.')+'</p>';
         for(const r of x.receipts){html+='<div style="margin-top:8px;border-top:1px solid #eee;padding-top:8px"><strong>'+esc(r.number||'Recibo por confirmar')+' · '+money(r.total)+'</strong> '+status(r.email_status);if(r.state==='ISSUED')html+=' '+button('pdf','Ver PDF',x.id,r.remote_id)+' '+button('email',hasSend(r.email_status)?'Reenviar recibo':'Enviar recibo',x.id,r.remote_id,!enabled||!d.billing_email||r.email_status==='pending')+history(r);html+='</div>';}
         return html+'</div>';
       }).join('')||'<div class="empty">Ainda não existem faturas reais associadas a este orçamento.</div>';
@@ -2192,6 +2193,14 @@ async function openQuotePayments(id){
       el('docs').querySelectorAll('button[data-action]').forEach(b=>b.onclick=async()=>{
         if(b.disabled||fizBusy||paymentBusy)return;const x=d.documents.find(x=>x.id===Number(b.dataset.invoice));if(!x)return;const action=b.dataset.action,remote=b.dataset.remote;
         if(action==='pdf')return preview(x.id,remote);
+        if(action==='receipt-payment'){
+          if(paymentBalance<=0){toast('Não há saldo de pagamento por registar. Verifique os pagamentos existentes e o respetivo meio.','cancel');return;}
+          const suggested=Math.min(paymentBalance,x.receipt_remaining);
+          receiptFocusId=x.id;
+          amtEl.value=(suggested/100).toFixed(2);amtEl.dispatchEvent(new Event('input',{bubbles:true}));
+          paymentHint.textContent='Registe apenas o valor efetivamente recebido para '+(x.number||'esta fatura')+'. Depois pode emitir o recibo.';
+          const method=wrap.querySelector('#qp-method');method.value='';wrap.querySelector('#quotePaymentForm').scrollIntoView({behavior:'smooth',block:'center'});method.focus({preventScroll:true});return;
+        }
         let payload={invoice_id:x.id};
         if(action==='issue'){if(!await window.duitConfirm('Emitir efetivamente a fatura REAL de '+money(x.total)+' para '+x.customer.name+'? Esta emissão tem validade fiscal.'))return;payload.fiscal_confirmation='EMITIR FATURA REAL';}
         if(action==='receipt'){const select=el('docs').querySelector('[data-payment="'+x.id+'"]'),v=Math.round(Number(el('docs').querySelector('[data-value="'+x.id+'"]').value)*100),p=x.receipt_options.find(o=>o.id===Number(select.value));if(!p||!Number.isSafeInteger(v)||v<=0||v>p.max_cents){toast('Valor inválido.','cancel');return;}if(!await window.duitConfirm('Emitir recibo REAL de '+money(v)+' para '+x.number+'?'))return;Object.assign(payload,{payment_id:p.id,receipt_cents:v,fiscal_confirmation:'EMITIR RECIBO REAL'});}
@@ -2228,7 +2237,7 @@ async function openQuotePayments(id){
       el('new').textContent=editor.hidden?'Nova fatura':'Fechar nova fatura';
       if(!editor.hidden&&realData.client_nif)await el('check').onclick();
     };
-    try{await reload(true);}catch(e){if(realPanel.isConnected)el('state').textContent=e.message;}
+    try{await reload(true);if(receiptFocusId&&realPanel.isConnected){const b=el('docs').querySelector('button[data-action="receipt"][data-invoice="'+Number(receiptFocusId)+'"]');if(b){b.scrollIntoView({behavior:'smooth',block:'center'});b.focus({preventScroll:true});}}}catch(e){if(realPanel.isConnected)el('state').textContent=e.message;}
   }
   wrap.querySelectorAll('.qp-pick-payment').forEach(b=>b.onclick=()=>{
     if(fizBusy||paymentBusy)return;
@@ -2253,6 +2262,9 @@ async function openQuotePayments(id){
   document.getElementById('quotePaymentForm').addEventListener('submit',async e=>{
     e.preventDefault();
     if(registerBtn.disabled||fizBusy||paymentBusy)return;
+    if(receiptFocusId&&!wrap.querySelector('#qp-method').value){toast('Selecione o meio de pagamento para emitir o recibo.','cancel');return;}
+    if(receiptFocusId&&!await window.duitConfirm('Confirma que recebeu efetivamente '+fmtMoney(amountCents()/100)+'? Este passo apenas regista o pagamento; o recibo será emitido separadamente.'))return;
+    if(registerBtn.disabled||fizBusy||paymentBusy||!wrap.isConnected)return;
     paymentBusy=true;refreshFizButtons();
     try{
       await api(`/api/quotes/${id}/payments`,{method:'POST',body:{
@@ -2263,7 +2275,7 @@ async function openQuotePayments(id){
       }});
       toast('Pagamento registado.','check');
       document.getElementById('modal-quote-payments')?.remove();
-      await openQuotePayments(id);
+      await openQuotePayments(id,receiptFocusId);
       go('quotes');
     }catch(err){toast(err.message,'cancel')}
     finally{paymentBusy=false;refreshFizButtons();}
