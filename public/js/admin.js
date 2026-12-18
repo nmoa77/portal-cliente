@@ -2151,6 +2151,7 @@ async function openQuotePayments(id){
     closeBtn.disabled=fizBusy||paymentBusy;
     pctEl.disabled=amtEl.disabled=caeEl.disabled=fizBusy||paymentBusy;
     wrap.querySelectorAll('.qp-pick-payment,.qp-delete-payment').forEach(b=>b.disabled=fizBusy||paymentBusy);
+    wrap.querySelectorAll('.qp-fiz-email').forEach(b=>b.disabled=Boolean(fizBusy||paymentBusy||!billing?.config?.sandboxEmailReady));
     issueBtn.textContent=amountValid()?'Faturar '+fmtMoney(amountCents()/100)+' · teste':'Faturar valor indicado · teste';
   }
   function showFizInfo(data){
@@ -2177,8 +2178,21 @@ async function openQuotePayments(id){
     fizResult.innerHTML=docs.map(doc=>{
       const issued=doc.state==='ISSUED';
       const pdfUrl='/api/fiz/pdf/'+encodeURIComponent(doc.remote_id||'')+'?environment=sandbox';
-      return '<div class="card" style="padding:10px;margin-bottom:6px;"><strong>'+ (issued?'Fatura de teste emitida':'Fatura de teste pendente')+' · '+escapeHtml(doc.number||'Por confirmar')+'</strong><div>'+fmtMoney(Number(doc.snapshot?.total||0)/100)+(issued&&doc.remote_id?' · <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(pdfUrl)+'">Ver PDF</a>':'')+'</div></div>';
+      return '<div class="card" style="padding:10px;margin-bottom:6px;"><strong>'+ (issued?'Fatura de teste emitida':'Fatura de teste pendente')+' · '+escapeHtml(doc.number||'Por confirmar')+'</strong><div>'+fmtMoney(Number(doc.snapshot?.total||0)/100)+(issued&&doc.remote_id?' · <a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="'+escapeHtml(pdfUrl)+'">Ver PDF</a> <button type="button" class="btn btn-ghost btn-sm qp-fiz-email" data-invoice="'+Number(doc.id)+'" data-remote="'+escapeHtml(doc.remote_id)+'"'+(!data.config?.sandboxEmailReady?' disabled title="Configure o destinatário de teste e o Resend no módulo Faturação."':'')+'>Enviar PDF de teste</button>':'')+'</div></div>';
     }).join('');
+    fizResult.querySelectorAll('.qp-fiz-email').forEach(btn=>btn.onclick=async()=>{
+      if(btn.disabled||fizBusy||paymentBusy)return;
+      const invoiceId=Number(btn.dataset.invoice),remoteId=btn.dataset.remote;
+      if(!Number.isSafeInteger(invoiceId)||invoiceId<=0||!remoteId)return;
+      if(!await window.duitConfirm('Enviar ou reenviar o PDF de teste apenas ao endereço interno configurado?'))return;
+      if(fizBusy||paymentBusy||!wrap.isConnected||!btn.isConnected||!billing?.config?.sandboxEmailReady)return;
+      fizBusy=true;refreshFizButtons();btn.textContent='A enviar…';
+      try{
+        await api('/api/fiz/quotes/'+Number(id)+'/email',{method:'POST',body:{confirm:true,invoice_id:invoiceId,remote_id:remoteId}});
+        toast('Email aceite pelo Resend. Consulte a entrega no histórico de faturação.','check');
+      }catch(err){toast(err.message,'cancel');}
+      finally{btn.textContent='Enviar PDF de teste';fizBusy=false;refreshFizButtons();}
+    });
     refreshFizButtons();
   }
   async function loadFizInfo(){
