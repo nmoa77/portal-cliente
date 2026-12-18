@@ -2009,7 +2009,7 @@ async function viewQuotes(main) {
         <table class="table">
           <thead><tr>
             <th>Orçamento</th><th>Cliente</th><th>Total</th>
-            <th>Email</th><th>Cliente viu</th><th>Estado</th><th>Pagamento</th><th></th>
+            <th>Email</th><th>Cliente viu</th><th>Estado</th><th>Pagamento</th><th style="text-align:right">Ações</th>
           </tr></thead>
           <tbody>
           ${rows.map(q=>{
@@ -2026,13 +2026,15 @@ async function viewQuotes(main) {
               <td>${viewState(q)}</td>
               <td>${statusPill(q.status)}${q.responded_at?`<div style="font-size:11px;color:var(--muted);margin-top:3px">${fmtDate(q.responded_at)}</div>`:''}</td>
               <td>${paymentState(q)}</td>
-              <td style="text-align:right;white-space:nowrap">
-                ${preview?`<button class="btn btn-icon" title="Ver como cliente" onclick="window.open('${preview}','_blank')">👁</button>`:''}
+              <td style="text-align:right">
+                <div style="display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:220px">
+                ${preview?`<button class="btn btn-ghost btn-sm" title="Ver como cliente" onclick="window.open('${preview}','_blank')">Ver orçamento</button>`:''}
                 ${q.status==='draft'
                   ?`<button class="btn btn-yellow btn-sm" onclick="sendQuote(${q.id})">Enviar</button>`
-                  :`<button class="btn btn-icon" title="Reenviar email" onclick="resendQuote(${q.id})">${svg('arrow')}</button>`}
-                ${q.status==='accepted'?`<button class="btn btn-icon" title="Pagamentos e faturação" onclick="openQuotePayments(${q.id})">€</button>`:''}
-                <button class="btn btn-icon" title="Editar" onclick="openEditQuote(${q.id})">${svg('edit')}</button>
+                  :`<button class="btn btn-ghost btn-sm" title="Reenviar email" onclick="resendQuote(${q.id})">Reenviar</button>`}
+                ${q.status==='accepted'?`<button class="btn btn-ghost btn-sm" title="Pagamentos e faturação" onclick="openQuotePayments(${q.id})">Pagamentos</button>`:''}
+                <button class="btn btn-ghost btn-sm" onclick="openEditQuote(${q.id})">Editar</button>
+                </div>
               </td>
             </tr>`;
           }).join('')}
