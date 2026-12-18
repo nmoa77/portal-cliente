@@ -2,7 +2,7 @@
 // Deliberately isolated from the sandbox and the existing read-only key.
 const {validId}=require('./fiz-client');
 const {makeSnapshot}=require('./fiz-billing');
-const validNif=value=>{const s=String(value||'').trim();if(!/^\d{9}$/.test(s)||s==='999999990')return false;const sum=[...s.slice(0,8)].reduce((n,d,i)=>n+Number(d)*(9-i),0);const check=11-sum%11;return Number(s[8])===(check>=10?0:check);};
+const {validNif,fiscalMismatch}=require('./client-fiscal');
 const text=v=>String(v||'').trim();
 function settings(env=process.env){
  const key=text(env.FIZ_REAL_API_KEY),nif=text(env.FIZ_REAL_COMPANY_NIF);
@@ -40,11 +40,14 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   return {company,series,emissionAvailable:settings(env).manualEnabled};
  });
  route('/api/fiz/real/quotes/:id/preflight',async req=>{
-  const id=Number(req.params.id),nif=text(req.query.nif);
-  if(!Number.isSafeInteger(id)||id<=0||!validNif(nif))throw Error('Indique um orçamento válido e o NIF português do cliente.');
-  const q=db.prepare('SELECT q.id,q.user_id,q.number,q.title,q.status,u.name,u.company,u.email,u.is_prospect FROM quotes q JOIN users u ON u.id=q.user_id WHERE q.id=?').get(id);
+  const id=Number(req.params.id);
+  if(!Number.isSafeInteger(id)||id<=0)throw Error('Orçamento inválido.');
+  const q=db.prepare('SELECT q.id,q.user_id,q.number,q.title,q.status,u.name,u.company,u.email,u.is_prospect,u.nif,u.fiscal_name,u.fiscal_address,u.fiscal_postal_code,u.fiscal_city,u.fiscal_country FROM quotes q JOIN users u ON u.id=q.user_id WHERE q.id=?').get(id);
   if(!q||q.status!=='accepted')throw Error('Só é possível preparar faturação real para um orçamento adjudicado.');
   if(q.is_prospect)throw Error('Converta primeiro o prospect em cliente.');
+  const nif=text(q.nif);
+  if(!validNif(nif))throw Error('Preencha primeiro o NIF na ficha do cliente.');
+  if(req.query.nif&&text(req.query.nif)!==nif)throw Error('O NIF não corresponde à ficha do cliente.');
   const {company,series,get}=await connect({env,fetcher});
   const items=db.prepare('SELECT id,label,amount FROM quote_items WHERE quote_id=? ORDER BY id').all(id);
   if(!company.cae.length)throw Error('CAE da DUIT não disponível.');
@@ -53,7 +56,8 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(!Array.isArray(result))throw Error('Resposta de cliente FIZ inválida.');
   const matched=result.filter(c=>validId(c.id)&&text(c.taxpayerNumber)===nif&&c.isArchived!==true);
   const clients=matched.map(c=>({id:c.id,name:text(c.name||c.companyName),nif:text(c.taxpayerNumber),email:text(c.email),address:text(c.address),postalCode:text(c.postalCode),city:text(c.city),country:text(c.country),complete:!!(text(c.name||c.companyName)&&text(c.address)&&text(c.postalCode)&&text(c.city)&&text(c.country)==='PT')}));
-  return {quote:{number:q.number,title:q.title,client:q.company||q.name,email:q.email,net:snap.net,tax:snap.tax,total:snap.total},company,series,customers:clients,emissionAvailable:settings(env).manualEnabled};
+  for(const c of clients)c.mismatches=fiscalMismatch(q,c);
+  return {quote:{number:q.number,title:q.title,client:q.company||q.name,email:q.email,nif,net:snap.net,tax:snap.tax,total:snap.total},company,series,customers:clients,emissionAvailable:settings(env).manualEnabled};
  });
 }
 module.exports=register;

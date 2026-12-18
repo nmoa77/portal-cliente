@@ -4,6 +4,7 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const db = require('./db');
+const {fiscalInput}=require('./client-fiscal');
 const calendarSheets = require('./calendar-sheets-sync');
 const { deliver, T, listResendEmails } = require('./email');
 const {
@@ -586,7 +587,7 @@ app.delete('/api/prospects/:id', requireAdmin, (req, res) => {
    ================================================================ */
 app.get('/api/clients', requireAdmin, (req, res) => {
   const rows = db.prepare(
-    `SELECT u.id, u.name, u.email, u.company, u.phone, u.avatar_url, u.created_at,
+    `SELECT u.id, u.name, u.email, u.company, u.phone, u.nif, u.fiscal_name, u.fiscal_address, u.fiscal_postal_code, u.fiscal_city, u.fiscal_country, u.avatar_url, u.created_at,
             u.is_prospect, u.is_active,
             (SELECT COUNT(*) FROM users su WHERE su.parent_user_id=u.id AND su.role='client') AS subaccounts,
             (SELECT COUNT(*) FROM subscriptions s WHERE s.user_id=u.id AND s.status='active') AS subs,
@@ -607,6 +608,7 @@ app.get('/api/clients', requireAdmin, (req, res) => {
 
 app.post('/api/clients', requireAdmin, (req, res) => {
   const { name, email, company, phone } = req.body || {};
+  let fiscal; try{fiscal=fiscalInput(req.body||{});}catch(e){return res.status(400).json({error:e.message});}
   if (!name || !email) return res.status(400).json({ error: 'Nome e email obrigatórios' });
   if (db.prepare('SELECT id FROM users WHERE email=?').get(email)) {
     return res.status(409).json({ error: 'Já existe um utilizador com este email' });
@@ -617,9 +619,9 @@ app.post('/api/clients', requireAdmin, (req, res) => {
   const tempPassword = crypto.randomBytes(8).toString('base64url').slice(0, 12);
   const hash = bcrypt.hashSync(tempPassword, 10);
   const info = db.prepare(
-    `INSERT INTO users (name, email, password_hash, role, company, phone, is_active)
-     VALUES (?, ?, ?, 'client', ?, ?, 1)`
-  ).run(name, email, hash, company || '', phone || '');
+    `INSERT INTO users (name, email, password_hash, role, company, phone, is_active,nif,fiscal_name,fiscal_address,fiscal_postal_code,fiscal_city,fiscal_country)
+     VALUES (?, ?, ?, 'client', ?, ?, 1,?,?,?,?,?,?)`
+  ).run(name, email, hash, company || '', phone || '', ...Object.values(fiscal));
 
   const userId = Number(info.lastInsertRowid);
   try {
@@ -666,6 +668,7 @@ app.post('/api/clients/:id/deactivate', requireAdmin, (req, res) => {
 
 app.patch('/api/clients/:id', requireAdmin, (req, res) => {
   const { name, email, company, phone, password } = req.body || {};
+  let fiscal; try{fiscal=fiscalInput(req.body||{});}catch(e){return res.status(400).json({error:e.message});}
   const client = db.prepare(`SELECT id FROM users WHERE id=? AND role='client'`).get(req.params.id);
   if (!client) return res.status(404).json({ error: 'Cliente não encontrado' });
   if (email) {
@@ -679,11 +682,13 @@ app.patch('/api/clients/:id', requireAdmin, (req, res) => {
        email=COALESCE(?, email),
        company=COALESCE(?, company),
        phone=COALESCE(?, phone),
+       nif=COALESCE(?,nif), fiscal_name=COALESCE(?,fiscal_name), fiscal_address=COALESCE(?,fiscal_address),
+       fiscal_postal_code=COALESCE(?,fiscal_postal_code), fiscal_city=COALESCE(?,fiscal_city), fiscal_country=COALESCE(?,fiscal_country),
        password_hash=COALESCE(?, password_hash)
      WHERE id=? AND role='client'`
   ).run(
     name ?? null, email ?? null, company ?? null, phone ?? null,
-    password_hash, req.params.id
+    ...Object.values(fiscal), password_hash, req.params.id
   );
   res.json({ ok: true });
 });

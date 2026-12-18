@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS users (
   role TEXT NOT NULL CHECK(role IN ('admin','client')),
   company TEXT,
   phone TEXT,
+  nif TEXT,
+  fiscal_name TEXT,
+  fiscal_address TEXT,
+  fiscal_postal_code TEXT,
+  fiscal_city TEXT,
+  fiscal_country TEXT,
   avatar_url TEXT,
   notifications_enabled INTEGER NOT NULL DEFAULT 1,
   is_prospect INTEGER NOT NULL DEFAULT 0,
@@ -623,6 +629,12 @@ try {
     }
   }
 } catch (e) { console.warn('Seed ad_vocabularies:', e.message); }
+
+// Dados fiscais opcionais, preservando todos os clientes existentes.
+const fiscalColumns=db.prepare('PRAGMA table_info(users)').all();
+for(const col of Object.keys(require('./client-fiscal').fields)){
+  if(!fiscalColumns.some(c=>c.name===col))db.exec('ALTER TABLE users ADD COLUMN '+col+' TEXT');
+}
 
 // Migration: coluna is_active em users — todos os existentes ficam ativos por defeito;
 // novos clientes criados pelo admin começam com is_active=0 até serem ativados.

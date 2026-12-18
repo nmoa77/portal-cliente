@@ -3,6 +3,7 @@ const {randomUUID}=require('node:crypto');
 const {connect,settings,validNif}=require('./fiz-real-preflight');
 const {makeSnapshot,toPayment}=require('./fiz-billing');
 const {validId}=require('./fiz-client');
+const {fiscalMismatch}=require('./client-fiscal');
 const cents=x=>typeof x==='number'&&Number.isFinite(x)?Math.round(x*100):null;
 const text=x=>String(x||'').trim();
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -24,7 +25,7 @@ function invoiceMatch(r,s){
 function register(app,{db=require('./db'),requireAdmin=require('./auth').requireAdmin,env=process.env,fetcher=globalThis.fetch,deliver=(...a)=>require('./email').deliver(...a)}={}){
  db.exec('CREATE TABLE IF NOT EXISTS fiz_real_invoices(id INTEGER PRIMARY KEY,quote_id INTEGER NOT NULL,company_id TEXT NOT NULL,attempt TEXT NOT NULL UNIQUE,snapshot TEXT NOT NULL,state TEXT NOT NULL,remote_id TEXT UNIQUE,number TEXT,error TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP); CREATE INDEX IF NOT EXISTS fiz_real_invoice_quote ON fiz_real_invoices(quote_id,id); CREATE TABLE IF NOT EXISTS fiz_real_receipts(id INTEGER PRIMARY KEY,invoice_id INTEGER NOT NULL,quote_id INTEGER NOT NULL,payment_id INTEGER NOT NULL,attempt TEXT NOT NULL UNIQUE,snapshot TEXT NOT NULL,state TEXT NOT NULL,remote_id TEXT UNIQUE,number TEXT,UNIQUE(invoice_id,payment_id)); CREATE TABLE IF NOT EXISTS fiz_real_emails(id INTEGER PRIMARY KEY,quote_id INTEGER NOT NULL,remote_id TEXT NOT NULL,attempt TEXT NOT NULL UNIQUE,state TEXT NOT NULL,recipient TEXT NOT NULL,provider_id TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);');
  const route=(method,path,fn)=>app[method]('/api/fiz/real/quotes/:id'+path,requireAdmin,async(req,res)=>{res.set('Cache-Control','no-store');try{const id=Number(req.params.id);if(!Number.isSafeInteger(id)||id<=0)throw Error('Orçamento inválido.');res.json(await fn(id,req));}catch(e){res.status(409).json({error:String(e.message||'Operação indisponível.').slice(0,240)});}});
- const load=id=>{const q=db.prepare('SELECT q.*,u.name,u.company,u.email,u.is_prospect FROM quotes q JOIN users u ON u.id=q.user_id WHERE q.id=?').get(id);if(!q||q.status!=='accepted'||q.is_prospect)throw Error('Orçamento adjudicado e cliente ativo necessários.');return {q,items:db.prepare('SELECT id,label,amount FROM quote_items WHERE quote_id=? ORDER BY id').all(id),payments:db.prepare('SELECT id,amount,paid_at,method FROM quote_payments WHERE quote_id=? ORDER BY id').all(id)};};
+ const load=id=>{const q=db.prepare('SELECT q.*,u.name,u.company,u.email,u.is_prospect,u.nif,u.fiscal_name,u.fiscal_address,u.fiscal_postal_code,u.fiscal_city,u.fiscal_country FROM quotes q JOIN users u ON u.id=q.user_id WHERE q.id=?').get(id);if(!q||q.status!=='accepted'||q.is_prospect)throw Error('Orçamento adjudicado e cliente ativo necessários.');return {q,items:db.prepare('SELECT id,label,amount FROM quote_items WHERE quote_id=? ORDER BY id').all(id),payments:db.prepare('SELECT id,amount,paid_at,method FROM quote_payments WHERE quote_id=? ORDER BY id').all(id)};};
  const rows=id=>db.prepare('SELECT * FROM fiz_real_invoices WHERE quote_id=? ORDER BY id').all(id);
  const receipts=id=>db.prepare('SELECT * FROM fiz_real_receipts WHERE invoice_id=? ORDER BY id').all(id);
  const allReceipts=id=>db.prepare('SELECT * FROM fiz_real_receipts WHERE quote_id=? ORDER BY id').all(id);
@@ -46,7 +47,15 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(rr.some(r=>r.remote_id&&['ISSUING','ISSUE_REVIEW'].includes(r.state))&&config.keyConfigured){try{const c=await connection();for(const r of rr.filter(r=>r.remote_id&&['ISSUING','ISSUE_REVIEW'].includes(r.state))){checkCompany(c,r);const remote=await c.get('/invoices/'+r.remote_id);if(issued(remote)&&invoiceMatch(remote,snapshot(r)))update(r,'ISSUED',null,remote.number);}}catch(_){}}
   const finalRows=rows(id),total=quoteBase(data,finalRows[0]?snapshot(finalRows[0]).cae:'preview').total;
   const docs=finalRows.map(r=>{const s=snapshot(r),rs=receipts(r.id),balance=Math.max(0,s.total-rs.reduce((n,x)=>n+snapshot(x).cents,0));return {id:r.id,state:r.state,number:r.number,remote_id:r.remote_id,description:s.description,mode:s.mode,total:s.total,net:s.net,tax:s.tax,customer:s.customer,series:s.series,cae:s.cae,supplyDate:s.supplyDate,error:r.error,email_status:emailState(id,r.remote_id),receipt_options:r.state==='ISSUED'&&balance>0&&!registered.some(x=>x.state!=='ISSUED')?data.payments.filter(p=>!rs.some(x=>x.payment_id===p.id)&&toPayment(p)).map(p=>({id:p.id,date:date(p.paid_at),method:p.method,max_cents:Math.min(balance,Math.max(0,cents(Number(p.amount))-alloc(id,p.id)))})).filter(p=>p.max_cents>0):[],receipts:rs.map(x=>({id:x.id,state:x.state,remote_id:x.remote_id,number:x.number,total:snapshot(x).cents,email_status:emailState(id,x.remote_id)}))};});
-  return {config,total,billed:tally(finalRows.filter(r=>r.state==='ISSUED')),reserved:tally(finalRows.filter(r=>r.state!=='ISSUED')),documents:docs};
+  return {config,total,client_nif:text(data.q.nif),billed:tally(finalRows.filter(r=>r.state==='ISSUED')),reserved:tally(finalRows.filter(r=>r.state!=='ISSUED')),documents:docs};
+ });
+ route('post','/nif',async(id,req)=>{
+  confirmed(req);
+  const nif=text(req.body.nif),data=load(id);
+  if(!validNif(nif))throw Error('Indique um NIF português válido.');
+  if(text(data.q.nif)&&text(data.q.nif)!==nif)throw Error('Já existe um NIF na ficha. Edite-o em Clientes.');
+  if(!text(data.q.nif)&&!db.prepare("UPDATE users SET nif=? WHERE id=? AND role='client' AND (nif IS NULL OR TRIM(nif)='')").run(nif,data.q.user_id).changes)throw Error('Ficha do cliente alterada. Atualize.');
+  return {ok:true,nif};
  });
  route('post','/prepare',async(id,req)=>{
   confirmed(req);const body=req.body,data=load(id),mode=body.mode;
@@ -55,7 +64,9 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   const desc=text(body.description);if(!desc||desc.length>120||/[\x00-\x1f\x7f]/.test(desc))throw Error('Descrição inválida.');
   const c=await connection(),cae=text(body.cae);
   if(!c.company.cae.includes(cae)||!c.series.some(s=>s.id===body.series&&s.receiptVerified))throw Error('Selecione CAE e série verificada para FT e RG.');
+  if(text(data.q.nif)!==text(body.nif))throw Error('NIF diferente da ficha do cliente.');
   const cust=verifiedCustomer(await c.get('/customers/'+encodeURIComponent(body.customer_id)),body.nif);
+  const mismatches=fiscalMismatch(data.q,cust);if(mismatches.length)throw Error('Dados fiscais diferentes no FIZ: '+mismatches.join(', ')+'. Corrija a ficha antes de continuar.');
   if(text(body.customer_name)!==cust.name)throw Error('Confirme o nome fiscal do cliente.');
   const base=quoteBase(data,cae),existing=rows(id);
   if(existing.some(r=>r.state!=='ISSUED'||r.company_id!==c.company.id||!same(snapshot(r).quoteBase,base)||snapshot(r).customer.id!==cust.id))throw Error('Documentos anteriores por reconciliar ou orçamento alterado.');
@@ -78,7 +89,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   }
   if(mode!=='final'&&net<=0)throw Error('Valor demasiado baixo.');
   const s={quoteBase:base,description:desc,customer:cust,series:body.series,cae,mode,advance:mode==='advance',ref,net,tax,total:gross,lineNet,deductions,supplyDate};
-  const realId=db.transaction(()=>{const now=rows(id);if(!same(now,existing)||!same(quoteBase(load(id),cae),base))throw Error('Orçamento ou faturação alterados. Atualize.');return Number(db.prepare("INSERT INTO fiz_real_invoices(quote_id,company_id,attempt,snapshot,state) VALUES(?,?,?,?,'PREPARING')").run(id,c.company.id,attempt,JSON.stringify(s)).lastInsertRowid);})();
+  const realId=db.transaction(()=>{const now=rows(id);if(!same(now,existing)||!same(quoteBase(load(id),cae),base)||fiscalMismatch(load(id).q,cust).length||text(load(id).q.nif)!==cust.nif)throw Error('Orçamento ou faturação alterados. Atualize.');return Number(db.prepare("INSERT INTO fiz_real_invoices(quote_id,company_id,attempt,snapshot,state) VALUES(?,?,?,?,'PREPARING')").run(id,c.company.id,attempt,JSON.stringify(s)).lastInsertRowid);})();
   try{const item=await c.post('/items',{name:desc,type:'SERVICE',...(mode==='final'?{unitPrice:lineNet/100}:{unitPriceWithVat:gross/100}),vatRate:'NORMAL'},attempt+'-item');if(!validId(item?.id))throw Error('Artigo não confirmado.');
    const lines=[{id:item.id,quantity:1,withholdingTaxEnabled:false,...(deductions.length?{lineId:'servico'}:{})},...deductions.map(a=>({kind:'ADVANCE_DEDUCTION',advanceInvoiceId:a.id,parentLineId:'servico',amount:a.net/100}))];
    const draft=await c.post('/invoices',{type:'INVOICE',customerId:cust.id,cae,seriesId:s.series,notes:ref,items:lines,...(s.advance?{isAdvance:true}:{}),...(supplyDate?{taxPointDate:supplyDate+'T00:00:00Z'}:{})},attempt+'-draft');
@@ -92,6 +103,7 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
  route('post','/issue',async(id,req)=>{
   active();confirmed(req);if(req.body.fiscal_confirmation!=='EMITIR FATURA REAL')throw Error('Confirmação fiscal explícita necessária.');
   const r=rowFor(id,req.body.invoice_id),s=snapshot(r),data=load(id),c=await connection();checkCompany(c,r);unchanged(r,data);await currentFiscal(c,s);
+  if(text(load(id).q.nif)!==s.customer.nif||fiscalMismatch(load(id).q,s.customer).length)throw Error('Dados fiscais da ficha do cliente alterados; reveja o rascunho.');
   if(!r.remote_id||!['DRAFT','ISSUING','ISSUE_REVIEW'].includes(r.state))throw Error('Rascunho real indisponível.');
   const remote=await c.get('/invoices/'+r.remote_id);
   if(!invoiceMatch(remote,s))throw Error('Rascunho alterado ou divergente.');

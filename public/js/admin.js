@@ -463,6 +463,7 @@ async function viewClients(main) {
                   <td>
                     <div style="font-size:13px;">${escapeHtml(c.email)}</div>
                     <div style="font-size:12px; color:var(--muted);">${escapeHtml(c.phone || '—')}</div>
+                    ${c.nif?`<div style="font-size:12px;color:var(--muted)">NIF ${escapeHtml(c.nif)}</div>`:''}
                   </td>
                   <td>
                     ${inactive
@@ -535,6 +536,7 @@ function openNewClient() {
   document.getElementById('cl-company').value = '';
   document.getElementById('cl-email').value = '';
   document.getElementById('cl-phone').value = '';
+  for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country'])document.getElementById('cl-'+field.replaceAll('_','-')).value='';
   // O campo password fica escondido/ignorado em "novo cliente" — a password
   // só é gerada quando o admin ativa a conta mais tarde.
   const pwField = document.getElementById('cl-password');
@@ -562,6 +564,7 @@ function openEditClient(id) {
   document.getElementById('cl-email').value = c.email || '';
   document.getElementById('cl-password').value = '';
   document.getElementById('cl-phone').value = c.phone || '';
+  for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country'])document.getElementById('cl-'+field.replaceAll('_','-')).value=c[field]||'';
   const pw = document.getElementById('cl-password');
   if (pw) {
     pw.removeAttribute('required');
@@ -2275,7 +2278,7 @@ async function openQuotePayments(id){
     realPanel.hidden=!realPanel.hidden;
     if(realPanel.hidden)return;
     const base='/api/fiz/real/quotes/'+Number(id);
-    realPanel.innerHTML='<div class="card" style="padding:12px;margin-top:8px;border-left:3px solid #e6b800"><h4>Faturação real · FIZ</h4><div id="qr-state" role="status">A carregar…</div><div class="field"><label>NIF do cliente</label><input id="qr-nif" maxlength="9" inputmode="numeric"></div><button class="btn btn-sm" type="button" id="qr-check">Verificar cliente e séries</button><div id="qr-form"></div><div id="qr-docs"></div></div>';
+    realPanel.innerHTML='<div class="card" style="padding:12px;margin-top:8px;border-left:3px solid #e6b800"><h4>Faturação real · FIZ</h4><div id="qr-state" role="status">A carregar…</div><div class="field"><label>NIF do cliente</label><input id="qr-nif" maxlength="9" inputmode="numeric"><small id="qr-nif-hint" class="lede"></small></div><button class="btn btn-sm" type="button" id="qr-check">Verificar cliente e séries</button><div id="qr-form"></div><div id="qr-docs"></div></div>';
     const el=x=>realPanel.querySelector('#qr-'+x),esc=x=>escapeHtml(String(x??'')),money=x=>fmtMoney(x/100);
     let fiscal=null,realData=null;
     const op=async(fn)=>{if(fizBusy||paymentBusy)return;fizBusy=true;refreshFizButtons();realPanel.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);try{await fn();}catch(e){toast(e.message,'cancel');}finally{fizBusy=false;refreshFizButtons();if(realPanel.isConnected){realPanel.querySelectorAll('button,input,select').forEach(x=>x.disabled=x.dataset.blocked==='true');}}};
@@ -2284,6 +2287,7 @@ async function openQuotePayments(id){
     const status=x=>x==='sent'?'<span class="pill ok">✓ Email enviado</span>':x==='pending'?'<span class="pill warn">Envio por confirmar</span>':'<span class="pill">Email não enviado</span>';
     async function reload(){
       const d=await api(base+'/state');if(!realPanel.isConnected)return;realData=d;
+      if(d.client_nif){el('nif').value=d.client_nif;el('nif').readOnly=true;el('nif-hint').textContent='NIF da ficha do cliente. Para alterar, vá a Clientes.';el('check').textContent='Verificar cliente e séries';}else{el('nif').readOnly=false;el('nif-hint').textContent='NIF em falta. Ao guardar, fica registado na ficha do cliente.';el('check').textContent='Guardar NIF e verificar';}
       const enabled=d.config.manualEnabled;
       el('state').innerHTML='<p class="lede">'+(enabled?'Emissão fiscal real ativa · confirmação manual.':'Emissão fiscal real bloqueada · preparação de rascunhos disponível.')+'</p><p><strong>Faturado: '+money(d.billed)+'</strong> · Por faturar: '+money(d.total-d.billed-d.reserved)+' · Em preparação: '+money(d.reserved)+'</p>';
       const button=(action,label,invoice,remote='',blocked=false)=>'<button type="button" class="btn btn-sm" data-action="'+action+'" data-invoice="'+invoice+'" data-remote="'+esc(remote)+'" data-blocked="'+blocked+'" '+(blocked?'disabled':'')+'>'+label+'</button>';
@@ -2310,9 +2314,14 @@ async function openQuotePayments(id){
     }
     el('check').onclick=()=>op(async()=>{
       const nif=el('nif').value.trim();if(!/^\d{9}$/.test(nif))throw Error('Indique o NIF do cliente.');
-      fiscal=await api(base+'/preflight?nif='+encodeURIComponent(nif));
-      const f=fiscal,clients=f.customers.filter(c=>c.complete),series=f.series.filter(s=>s.receiptVerified);
-      el('form').innerHTML='<div style="margin:10px 0"><p class="lede">'+esc(f.company.name)+' · '+esc(f.quote.client)+'</p><div class="field"><label>Ficha fiscal FIZ</label><select id="qr-customer"><option value="">Selecionar cliente</option>'+clients.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.nif)+' · '+esc(c.address)+'</option>').join('')+'</select><label>CAE</label><select id="qr-cae">'+f.company.cae.map(c=>'<option>'+esc(c)+'</option>').join('')+'</select><label>Série FT / RG</label><select id="qr-series">'+series.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select><label>Tipo de faturação</label><select id="qr-mode"><option value="service">Serviço prestado · fatura</option><option value="advance">Adiantamento recebido · fatura</option><option value="final">Fatura final com dedução de adiantamentos</option></select><label>Data da prestação do serviço</label><input id="qr-date" type="date"><label>Descrição da fatura</label><input id="qr-description" maxlength="120" value="'+esc(descEl.value)+'"><label>Valor final com IVA (€)</label><input id="qr-amount" type="number" min="0" step="0.01" value="'+(amountCents()/100||0).toFixed(2)+'"><button class="btn btn-sm" type="button" id="qr-balance">Usar saldo por faturar</button></div><label style="display:block;margin:8px 0"><input type="checkbox" id="qr-tax"> Confirmo IVA normal 23% sem retenção na fonte.</label><label style="display:block;margin:8px 0"><input type="checkbox" id="qr-external"> Confirmei que não há faturas externas deste orçamento por conciliar.</label><button class="btn btn-yellow" type="button" id="qr-prepare" '+(!clients.length||!series.length?'disabled data-blocked="true"':'')+'>Preparar fatura real</button></div>';
+      el('form').textContent='';
+      if(!realData?.client_nif){await post('/nif',{nif});await reload();toast('NIF guardado na ficha do cliente.','check');}
+      fiscal=await api(base+'/preflight');
+      const f=fiscal,clients=f.customers.filter(c=>c.complete&&!c.mismatches?.length),series=f.series.filter(s=>s.receiptVerified);
+      const issues=f.customers.length?f.customers.filter(c=>!c.complete||c.mismatches?.length).map(c=>esc(c.name)+': '+esc(!c.complete?'ficha fiscal incompleta no FIZ':'dados diferentes: '+c.mismatches.join(', '))).join(' · '):'Não foi encontrado um cliente com este NIF no FIZ.';
+      const fiscalWarning=issues?'<p class="lede" style="color:#9a6600">'+issues+' Corrija os dados antes de faturar.</p>':'';
+      el('form').innerHTML='<div style="margin:10px 0"><p class="lede">'+esc(f.company.name)+' · '+esc(f.quote.client)+'</p>'+fiscalWarning+'<div class="field"><label>Ficha fiscal FIZ</label><select id="qr-customer"><option value="">Selecionar cliente</option>'+clients.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' · '+esc(c.nif)+' · '+esc(c.address)+'</option>').join('')+'</select><label>CAE</label><select id="qr-cae">'+f.company.cae.map(c=>'<option>'+esc(c)+'</option>').join('')+'</select><label>Série FT / RG</label><select id="qr-series">'+series.map(s=>'<option value="'+esc(s.id)+'">'+esc(s.name)+'</option>').join('')+'</select><label>Tipo de faturação</label><select id="qr-mode"><option value="service">Serviço prestado · fatura</option><option value="advance">Adiantamento recebido · fatura</option><option value="final">Fatura final com dedução de adiantamentos</option></select><label>Data da prestação do serviço</label><input id="qr-date" type="date"><label>Descrição da fatura</label><input id="qr-description" maxlength="120" value="'+esc(descEl.value)+'"><label>Valor final com IVA (€)</label><input id="qr-amount" type="number" min="0" step="0.01" value="'+(amountCents()/100||0).toFixed(2)+'"><button class="btn btn-sm" type="button" id="qr-balance">Usar saldo por faturar</button></div><label style="display:block;margin:8px 0"><input type="checkbox" id="qr-tax"> Confirmo IVA normal 23% sem retenção na fonte.</label><label style="display:block;margin:8px 0"><input type="checkbox" id="qr-external"> Confirmei que não há faturas externas deste orçamento por conciliar.</label><button class="btn btn-yellow" type="button" id="qr-prepare" '+(!clients.length||!series.length?'disabled data-blocked="true"':'')+'>Preparar fatura real</button></div>';
+      if(clients.length===1)el('customer').value=clients[0].id;
       el('date').value=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
       el('balance').onclick=()=>{if(realData)el('amount').value=((realData.total-realData.billed-realData.reserved)/100).toFixed(2);};
       el('mode').onchange=()=>{el('date').disabled=el('mode').value==='advance';if(el('mode').value==='final')el('balance').click();};
@@ -2324,7 +2333,7 @@ async function openQuotePayments(id){
         if(!el('prepare').isConnected)return;await op(async()=>{try{await post('/prepare',payload);toast('Rascunho preparado.','check');}finally{await reload();}});
       };
     });
-    try{await reload();}catch(e){el('state').textContent=e.message;}
+    try{await reload();if(realData?.client_nif&&realPanel.isConnected)await el('check').onclick();}catch(e){el('state').textContent=e.message;}
   };
   detailBtn.onclick=()=>{if(fizBusy||paymentBusy)return;wrap.remove();duitOpenFizQuote(Number(id));};
   caeEl.onchange=refreshFizButtons;
@@ -4121,6 +4130,7 @@ document.addEventListener('submit', async (e) => {
       company: document.getElementById('cl-company').value,
       phone: document.getElementById('cl-phone').value,
     };
+    for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country'])body[field]=document.getElementById('cl-'+field.replaceAll('_','-')).value.trim();
     if (password) body.password = password;
     try {
       if (id) {
