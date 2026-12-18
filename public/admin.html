@@ -96,6 +96,7 @@
       <div class="grid g-2" style="gap:12px"><div class="field"><label for="cl-nif">NIF</label><input id="cl-nif" inputmode="numeric" maxlength="9" pattern="[0-9]{9}" placeholder="9 dígitos"></div><div class="field"><label for="cl-fiscal-name">Nome fiscal</label><input id="cl-fiscal-name" maxlength="200" placeholder="Nome / denominação fiscal"></div></div>
       <div class="field"><label for="cl-fiscal-address">Morada fiscal</label><input id="cl-fiscal-address" maxlength="250" placeholder="Rua, número, andar"></div>
       <div class="grid g-2" style="gap:12px"><div class="field"><label for="cl-fiscal-postal-code">Código postal</label><input id="cl-fiscal-postal-code" maxlength="20" placeholder="1000-001"></div><div class="field"><label for="cl-fiscal-city">Localidade</label><input id="cl-fiscal-city" maxlength="100"></div></div>
+      <div class="field"><label for="cl-billing-email">Email de faturação / envio de documentos</label><input id="cl-billing-email" type="email" maxlength="254" placeholder="Ex.: faturacao@empresa.pt"><small class="lede">Se vazio, utiliza o email de contacto do cliente.</small></div>
       <div class="field"><label for="cl-fiscal-country">País (código)</label><input id="cl-fiscal-country" maxlength="2" placeholder="PT" style="text-transform:uppercase"></div>
       <div class="modal-actions">
         <button type="button" class="btn btn-ghost" data-close="modal-client">Cancelar</button>
@@ -502,7 +503,7 @@
 
 <script src="/js/duit-dialogs.js?v=20261117b"></script>
 <script src="/js/common.js?v=20261104b"></script>
-<script src="/js/admin.js?v=20261218-client-fiscal-v2"></script>
+<script src="/js/admin.js?v=20261218-client-fiscal-email-v3"></script>
 <script src="/js/fiz-billing-admin.js?v=20261218-real-manual-v1"></script>
 <script src="/js/meta-reports-admin.js?v=20261117duitui"></script>
 <script src="/js/meta-reports-polish.js?v=20261002a"></script>

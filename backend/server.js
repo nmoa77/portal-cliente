@@ -587,7 +587,7 @@ app.delete('/api/prospects/:id', requireAdmin, (req, res) => {
    ================================================================ */
 app.get('/api/clients', requireAdmin, (req, res) => {
   const rows = db.prepare(
-    `SELECT u.id, u.name, u.email, u.company, u.phone, u.nif, u.fiscal_name, u.fiscal_address, u.fiscal_postal_code, u.fiscal_city, u.fiscal_country, u.avatar_url, u.created_at,
+    `SELECT u.id, u.name, u.email, u.company, u.phone, u.nif, u.fiscal_name, u.fiscal_address, u.fiscal_postal_code, u.fiscal_city, u.fiscal_country, u.billing_email, u.avatar_url, u.created_at,
             u.is_prospect, u.is_active,
             (SELECT COUNT(*) FROM users su WHERE su.parent_user_id=u.id AND su.role='client') AS subaccounts,
             (SELECT COUNT(*) FROM subscriptions s WHERE s.user_id=u.id AND s.status='active') AS subs,
@@ -619,8 +619,8 @@ app.post('/api/clients', requireAdmin, (req, res) => {
   const tempPassword = crypto.randomBytes(8).toString('base64url').slice(0, 12);
   const hash = bcrypt.hashSync(tempPassword, 10);
   const info = db.prepare(
-    `INSERT INTO users (name, email, password_hash, role, company, phone, is_active,nif,fiscal_name,fiscal_address,fiscal_postal_code,fiscal_city,fiscal_country)
-     VALUES (?, ?, ?, 'client', ?, ?, 1,?,?,?,?,?,?)`
+    `INSERT INTO users (name, email, password_hash, role, company, phone, is_active,nif,fiscal_name,fiscal_address,fiscal_postal_code,fiscal_city,fiscal_country,billing_email)
+     VALUES (?, ?, ?, 'client', ?, ?, 1,?,?,?,?,?,?,?)`
   ).run(name, email, hash, company || '', phone || '', ...Object.values(fiscal));
 
   const userId = Number(info.lastInsertRowid);
@@ -683,7 +683,7 @@ app.patch('/api/clients/:id', requireAdmin, (req, res) => {
        company=COALESCE(?, company),
        phone=COALESCE(?, phone),
        nif=COALESCE(?,nif), fiscal_name=COALESCE(?,fiscal_name), fiscal_address=COALESCE(?,fiscal_address),
-       fiscal_postal_code=COALESCE(?,fiscal_postal_code), fiscal_city=COALESCE(?,fiscal_city), fiscal_country=COALESCE(?,fiscal_country),
+       fiscal_postal_code=COALESCE(?,fiscal_postal_code), fiscal_city=COALESCE(?,fiscal_city), fiscal_country=COALESCE(?,fiscal_country), billing_email=COALESCE(?,billing_email),
        password_hash=COALESCE(?, password_hash)
      WHERE id=? AND role='client'`
   ).run(

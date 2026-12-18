@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS users (
   fiscal_postal_code TEXT,
   fiscal_city TEXT,
   fiscal_country TEXT,
+  billing_email TEXT,
   avatar_url TEXT,
   notifications_enabled INTEGER NOT NULL DEFAULT 1,
   is_prospect INTEGER NOT NULL DEFAULT 0,

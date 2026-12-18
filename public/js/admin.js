@@ -536,7 +536,7 @@ function openNewClient() {
   document.getElementById('cl-company').value = '';
   document.getElementById('cl-email').value = '';
   document.getElementById('cl-phone').value = '';
-  for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country'])document.getElementById('cl-'+field.replaceAll('_','-')).value='';
+  for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country','billing_email'])document.getElementById('cl-'+field.replaceAll('_','-')).value='';
   // O campo password fica escondido/ignorado em "novo cliente" — a password
   // só é gerada quando o admin ativa a conta mais tarde.
   const pwField = document.getElementById('cl-password');
@@ -564,7 +564,7 @@ function openEditClient(id) {
   document.getElementById('cl-email').value = c.email || '';
   document.getElementById('cl-password').value = '';
   document.getElementById('cl-phone').value = c.phone || '';
-  for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country'])document.getElementById('cl-'+field.replaceAll('_','-')).value=c[field]||'';
+  for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country','billing_email'])document.getElementById('cl-'+field.replaceAll('_','-')).value=c[field]||'';
   const pw = document.getElementById('cl-password');
   if (pw) {
     pw.removeAttribute('required');
@@ -2289,16 +2289,16 @@ async function openQuotePayments(id){
       const d=await api(base+'/state');if(!realPanel.isConnected)return;realData=d;
       if(d.client_nif){el('nif').value=d.client_nif;el('nif').readOnly=true;el('nif-hint').textContent='NIF da ficha do cliente. Para alterar, vá a Clientes.';el('check').textContent='Verificar cliente e séries';}else{el('nif').readOnly=false;el('nif-hint').textContent='NIF em falta. Ao guardar, fica registado na ficha do cliente.';el('check').textContent='Guardar NIF e verificar';}
       const enabled=d.config.manualEnabled;
-      el('state').innerHTML='<p class="lede">'+(enabled?'Emissão fiscal real ativa · confirmação manual.':'Emissão fiscal real bloqueada · preparação de rascunhos disponível.')+'</p><p><strong>Faturado: '+money(d.billed)+'</strong> · Por faturar: '+money(d.total-d.billed-d.reserved)+' · Em preparação: '+money(d.reserved)+'</p>';
+      el('state').innerHTML='<p class="lede">'+(enabled?'Emissão fiscal real ativa · confirmação manual.':'Emissão fiscal real bloqueada · preparação de rascunhos disponível.')+'</p><p><strong>Faturado: '+money(d.billed)+'</strong> · Por faturar: '+money(d.total-d.billed-d.reserved)+' · Em preparação: '+money(d.reserved)+'</p><p class="lede">Email de envio: '+(d.billing_email?esc(d.billing_email)+(d.billing_email_custom?' · faturação':' · contacto'):'Não configurado. Edite a ficha do cliente.')+'</p>';
       const button=(action,label,invoice,remote='',blocked=false)=>'<button type="button" class="btn btn-sm" data-action="'+action+'" data-invoice="'+invoice+'" data-remote="'+esc(remote)+'" data-blocked="'+blocked+'" '+(blocked?'disabled':'')+'>'+label+'</button>';
       el('docs').innerHTML=d.documents.map(x=>{
-        const canSend=enabled&&x.email_status!=='pending';
+        const canSend=enabled&&!!d.billing_email&&x.email_status!=='pending';
         let html='<div class="card" style="padding:10px;margin-top:8px"><strong>'+esc(x.number||'Rascunho de fatura')+' · '+money(x.total)+'</strong><p class="lede">'+esc(x.description)+' · '+esc(({service:'Serviço',advance:'Adiantamento',final:'Fatura final'})[x.mode]||x.mode)+' · '+esc(x.state)+'</p>';
         if(x.error)html+='<p>'+esc(x.error)+'</p>';
         if(x.state==='DRAFT')html+=button('pdf','Ver rascunho PDF',x.id,x.remote_id)+' '+button('issue','Emitir fatura real',x.id,'',!enabled);
         if(x.state==='ISSUED')html+=status(x.email_status)+ ' '+button('pdf','Ver PDF',x.id,x.remote_id)+' '+button('email',x.email_status==='sent'?'Reenviar email':'Enviar email',x.id,x.remote_id,!canSend);
         if(x.receipt_options.length){html+='<div class="field"><label>Pagamento para recibo</label><select data-payment="'+x.id+'">'+x.receipt_options.map(p=>'<option value="'+p.id+'" data-max="'+p.max_cents+'">'+esc(p.date)+' · '+esc(p.method)+' · '+money(p.max_cents)+'</option>').join('')+'</select><label>Valor do recibo (€)</label><input type="number" step="0.01" min="0.01" data-value="'+x.id+'" value="'+(x.receipt_options[0].max_cents/100).toFixed(2)+'"></div>'+button('receipt','Emitir recibo real',x.id,'',!enabled);}
-        for(const r of x.receipts){html+='<div style="margin-top:8px;border-top:1px solid #eee;padding-top:8px"><strong>'+esc(r.number||'Recibo por confirmar')+' · '+money(r.total)+'</strong> '+status(r.email_status);if(r.state==='ISSUED')html+=' '+button('pdf','Ver PDF',x.id,r.remote_id)+' '+button('email',r.email_status==='sent'?'Reenviar recibo':'Enviar recibo',x.id,r.remote_id,!enabled||r.email_status==='pending');html+='</div>';}
+        for(const r of x.receipts){html+='<div style="margin-top:8px;border-top:1px solid #eee;padding-top:8px"><strong>'+esc(r.number||'Recibo por confirmar')+' · '+money(r.total)+'</strong> '+status(r.email_status);if(r.state==='ISSUED')html+=' '+button('pdf','Ver PDF',x.id,r.remote_id)+' '+button('email',r.email_status==='sent'?'Reenviar recibo':'Enviar recibo',x.id,r.remote_id,!enabled||!d.billing_email||r.email_status==='pending');html+='</div>';}
         return html+'</div>';
       }).join('');
       el('docs').querySelectorAll('select[data-payment]').forEach(x=>x.onchange=()=>{el('docs').querySelector('[data-value="'+x.dataset.payment+'"]').value=(Number(x.selectedOptions[0].dataset.max)/100).toFixed(2);});
@@ -2308,7 +2308,7 @@ async function openQuotePayments(id){
         let payload={invoice_id:x.id};
         if(action==='issue'){if(!await window.duitConfirm('Emitir efetivamente a fatura REAL de '+money(x.total)+' para '+x.customer.name+'? Esta emissão tem validade fiscal.'))return;payload.fiscal_confirmation='EMITIR FATURA REAL';}
         if(action==='receipt'){const select=el('docs').querySelector('[data-payment="'+x.id+'"]'),v=Math.round(Number(el('docs').querySelector('[data-value="'+x.id+'"]').value)*100),p=x.receipt_options.find(o=>o.id===Number(select.value));if(!p||!Number.isSafeInteger(v)||v<=0||v>p.max_cents){toast('Valor inválido.','cancel');return;}if(!await window.duitConfirm('Emitir recibo REAL de '+money(v)+' para '+x.number+'?'))return;Object.assign(payload,{payment_id:p.id,receipt_cents:v,fiscal_confirmation:'EMITIR RECIBO REAL'});}
-        if(action==='email'){if(!x.customer.email||!await window.duitConfirm('Enviar PDF real com template DUIT para '+x.customer.email+'?'))return;Object.assign(payload,{remote_id:remote,recipient:x.customer.email});}
+        if(action==='email'){if(!d.billing_email||!await window.duitConfirm('Enviar PDF real com template DUIT para '+d.billing_email+'?'))return;Object.assign(payload,{remote_id:remote,recipient:d.billing_email});}
         if(!b.isConnected)return;await op(async()=>{try{await post('/'+action,payload);toast('Operação concluída.','check');}finally{await reload();}});
       });
     }
@@ -4130,7 +4130,7 @@ document.addEventListener('submit', async (e) => {
       company: document.getElementById('cl-company').value,
       phone: document.getElementById('cl-phone').value,
     };
-    for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country'])body[field]=document.getElementById('cl-'+field.replaceAll('_','-')).value.trim();
+    for(const field of ['nif','fiscal_name','fiscal_address','fiscal_postal_code','fiscal_city','fiscal_country','billing_email'])body[field]=document.getElementById('cl-'+field.replaceAll('_','-')).value.trim();
     if (password) body.password = password;
     try {
       if (id) {
