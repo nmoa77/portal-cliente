@@ -47,7 +47,7 @@ async function connect(environment,{env=process.env,fetcher=globalThis.fetch}={}
    if(!validId(customer?.id))throw Error('Cliente de teste não confirmado.');
    const items=[];
    for(let i=0;i<snapshot.lines.length;i++){
-    const item=await post('/items',{name:'Serviço de teste '+(i+1),type:'SERVICE',...(snapshot.lines[i].grossCents!=null?{unitPriceWithVat:snapshot.lines[i].grossCents/100}:{unitPrice:snapshot.lines[i].cents/100}),vatRate:'NORMAL'},attempt+'-item-'+i);
+    const item=await post('/items',{name:snapshot.description&&snapshot.lines.length===1?snapshot.description:'Serviço de teste '+(i+1),type:'SERVICE',...(snapshot.lines[i].grossCents!=null?{unitPriceWithVat:snapshot.lines[i].grossCents/100}:{unitPrice:snapshot.lines[i].cents/100}),vatRate:'NORMAL'},attempt+'-item-'+i);
     if(!validId(item?.id))throw Error('Artigo de teste não confirmado.');
     items.push({id:item.id,quantity:1});
    }

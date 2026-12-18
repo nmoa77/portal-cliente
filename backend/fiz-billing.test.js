@@ -106,12 +106,13 @@ test('partial invoices reserve gross total and allocate one payment across invoi
   };
   register(app,{db,requireAdmin:()=>{},connect:async()=>client,config:()=>({sandboxReady:true})});
   const call=async(method,path,body={},query={},quote='1')=>{const out={status:200};await routes[method+' /api/fiz/quotes/:id'+path]({params:{id:quote},query,body},{set(){},status(s){out.status=s;return this;},json(v){out.data=v;}});return out;};
-  const prep=gross=>call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:gross});
+  const prep=gross=>call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:gross,description:'Design · Orç. ORC-1'});
+  assert.equal((await call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:50000,description:'x'.repeat(121)})).status,409);
   const first=await prep(50000);assert.equal(first.status,200);const a=first.data.invoice_id;
   assert.equal((await prep(10000)).status,409);
   let view=(await call('get','',{}, {invoice_id:a})).data;
   assert.equal(view.remaining,73000);assert.equal(view.reserved,50000);assert.equal(view.billed,0);
-  assert.equal(view.document.snapshot.net,40650);assert.equal(view.document.snapshot.tax,9350);assert.equal(view.document.snapshot.total,50000);
+  assert.equal(view.document.snapshot.description,'Design · Orç. ORC-1');assert.equal(view.document.snapshot.lines[0].label,'Design · Orç. ORC-1');assert.equal(view.document.snapshot.lines[0].grossCents,50000);assert.equal(view.document.snapshot.net,40650);assert.equal(view.document.snapshot.tax,9350);assert.equal(view.document.snapshot.total,50000);
   assert.equal((await call('post','/issue',{confirm:true,invoice_id:a,revision:'rev'}, {},'2')).status,409);
   assert.equal((await call('post','/issue',{confirm:true,invoice_id:a,revision:'rev'})).status,200);
   assert.equal((await prep(73001)).status,409);
@@ -136,7 +137,7 @@ test('partial invoices reserve gross total and allocate one payment across invoi
   assert.equal(view.payments[0].available_cents,123000);assert.equal(view.documents.length,2);assert.equal(view.document,null);
   assert.equal((await call('post','/receipt',{confirm:true,invoice_id:b,payment_id:1,receipt_cents:1})).status,409);
   assert.equal((await call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:123000,test_cycle:1})).status,409);
-  const third=await call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:123000,test_cycle:2});
+  const third=await call('post','/prepare',{confirm:true,type:'INVOICE',cae:'1234',gross_cents:123000,test_cycle:2,description:'Design integral · Orç. ORC-1'});
   assert.equal(third.status,200);const c=third.data.invoice_id;
   assert.equal((await call('post','/new-cycle',{confirm:true,test_cycle:2,archive:true})).status,409);
   assert.equal((await call('post','/issue',{confirm:true,invoice_id:c,revision:'rev'})).status,200);
@@ -164,4 +165,16 @@ test('migration preserves original invoice and receipt rows idempotently',()=>{
   assert.equal(d.length,1);
   const r=db.prepare("SELECT * FROM fiz_invoice_receipts WHERE attempt='old-r'").all();assert.equal(r.length,1);assert.equal(r[0].invoice_id,d[0].id);
  }finally{db.close();}
+});
+
+ test('editable invoice description is sent as the sandbox service name without changing gross amount',async()=>{
+ const calls=[];
+ const c=await fiz.connect('sandbox',{env:{FIZ_API_KEY:'fiz_test_fake',FIZ_MODE:'sandbox',FIZ_AUTO_INVOICE:'false'},fetcher:async(url,opts)=>{
+  calls.push({url,body:opts.body?JSON.parse(opts.body):null});return {ok:true,json:async()=>url.endsWith('/company')?{id:'sandbox1',environment:'sandbox',cae:['1234']}:{id:'id'+calls.length}};
+ }});
+ const description='Branding · 50% · Orç. 2026-106';
+ await c.createDraft({type:'INVOICE',cae:'1234',ref:'DUIT-TESTE',description,lines:[{label:description,cents:1000,grossCents:1230}]},'attempt');
+ assert.equal(calls.find(x=>x.url.endsWith('/items')).body.name,description);
+ assert.equal(calls.find(x=>x.url.endsWith('/items')).body.unitPriceWithVat,12.3);
+ assert.equal(calls.find(x=>x.url.endsWith('/invoices')).body.notes,'DUIT-TESTE');
 });

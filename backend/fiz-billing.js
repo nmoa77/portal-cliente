@@ -255,7 +255,13 @@ function register(app,{db=require('./db'),requireAdmin=require('./auth').require
   if(req.body.test_cycle!=null&&req.body.test_cycle!==cycle)throw Error('Ciclo de teste alterado. Atualize.');
   const gross=req.body.gross_cents==null?full.total:req.body.gross_cents;
   const attempt=randomUUID();
-  const snapshot=gross===full.total?(cycle===1?full:{...full,ref:full.ref+'-C'+cycle+'-'+attempt.slice(0,12),quoteBase:full}):partialSnapshot(full,gross,full.ref+'-'+attempt.slice(0,12));
+  let snapshot=gross===full.total?(cycle===1?full:{...full,ref:full.ref+'-C'+cycle+'-'+attempt.slice(0,12),quoteBase:full}):partialSnapshot(full,gross,full.ref+'-'+attempt.slice(0,12));
+  if(req.body.description!=null){
+   const description=typeof req.body.description==='string'?req.body.description.trim():'';
+   if(!description||description.length>120||/[\u0000-\u001f\u007f]/.test(description))throw Error('Indique uma descrição de fatura válida (até 120 caracteres).');
+   // The editable description is one service line. Keep the approved quote snapshot and exact gross amount separate.
+   snapshot={...snapshot,description,quoteBase:full,lines:[{id:0,label:description,cents:snapshot.net,grossCents:snapshot.total}]};
+  }
   const c=await connect('sandbox');
   if(!c.company.cae.includes(snapshot.cae))throw Error('CAE não confirmado no FIZ.');
   const invoiceId=db.transaction(()=>{
