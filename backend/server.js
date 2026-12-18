@@ -7,6 +7,7 @@ const db = require('./db');
 const {fiscalInput}=require('./client-fiscal');
 const calendarSheets = require('./calendar-sheets-sync');
 const { deliver, T, listResendEmails } = require('./email');
+const realEmailTracking=require('./fiz-real-email-status');
 const {
   signToken, setAuthCookie, clearAuthCookie,
   requireAuth, requireAdmin
@@ -1593,17 +1594,24 @@ function quoteFizSendStates(db){
       SELECT r.quote_id,r.remote_id,'RECEIPT' FROM fiz_real_receipts r
       JOIN fiz_real_invoices i ON i.id=r.invoice_id AND i.quote_id=r.quote_id
       WHERE r.state='ISSUED' AND r.remote_id IS NOT NULL AND r.number IS NOT NULL
-    ), sent AS (
-      SELECT DISTINCT quote_id,remote_id FROM fiz_real_emails WHERE state='ACCEPTED'
     )
-    SELECT d.quote_id,d.kind,COUNT(*) AS total,COUNT(s.remote_id) AS sent
-    FROM documents d LEFT JOIN sent s ON s.quote_id=d.quote_id AND s.remote_id=d.remote_id
-    GROUP BY d.quote_id,d.kind
+    SELECT d.quote_id,d.kind,e.state,e.provider_event FROM documents d LEFT JOIN fiz_real_emails e
+    ON e.id=(SELECT MAX(id) FROM fiz_real_emails WHERE quote_id=d.quote_id AND remote_id=d.remote_id)
   `).all();
+  const empty=()=>({total:0,sent:0,delivered:0,opened:0,failed:0,pending:0,unsent:0,accepted:0,delayed:0});
   const result=new Map();
   for(const row of rows){
-    if(!result.has(row.quote_id))result.set(row.quote_id,{invoice:{total:0,sent:0},receipt:{total:0,sent:0}});
-    result.get(row.quote_id)[row.kind==='INVOICE'?'invoice':'receipt']={total:Number(row.total),sent:Number(row.sent)};
+    if(!result.has(row.quote_id))result.set(row.quote_id,{invoice:empty(),receipt:empty()});
+    const v=result.get(row.quote_id)[row.kind==='INVOICE'?'invoice':'receipt'],status=realEmailTracking.statusOf(row);
+    v.total++;
+    if(realEmailTracking.sentStates.has(status))v.sent++;
+    if(realEmailTracking.deliveredStates.has(status))v.delivered++;
+    if(status==='opened'||status==='clicked')v.opened++;
+    if(realEmailTracking.failures.has(status))v.failed++;
+    else if(status==='delivery_delayed')v.delayed++;
+    else if(status==='unsent')v.unsent++;
+    else if(['pending','queued','scheduled'].includes(status))v.pending++;
+    else if(['accepted','sent'].includes(status))v.accepted++;
   }
   return result;
 }
@@ -1623,6 +1631,7 @@ app.get('/api/quotes', requireAuth, async (req, res) => {
   if (req.user.role === 'admin') {
     try {
       const remote=await listResendEmails(300);
+      realEmailTracking.syncFromList(db,remote);
       const byId=new Map((remote||[]).map(x=>[String(x.id||''),x]));
       const tracked=db.prepare("SELECT id,email_resend_id,email_status FROM quotes WHERE email_resend_id IS NOT NULL AND trim(email_resend_id)<>''").all();
       const upd=db.prepare("UPDATE quotes SET email_status=?,email_status_at=datetime('now') WHERE id=?");

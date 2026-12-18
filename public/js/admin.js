@@ -1991,9 +1991,11 @@ async function viewQuotes(main) {
 
   const documentCheck=(q,kind)=>{
     const info=q.fiz_send_state?.[kind],total=Number(info?.total||0),sent=Number(info?.sent||0);
-    const green=total>0&&sent===total;
-    const label=!info?'Estado de envio indisponível':total===0?'Nenhum documento real emitido':sent+' de '+total+' documento(s) reais enviados';
-    return '<span role="img" aria-label="'+escapeHtml(label)+'" title="'+escapeHtml(label)+'" style="display:inline-block;font-size:21px;font-weight:700;line-height:1;color:'+(green?'#16a34a':'#d1d5db')+'">✓</span>'+(total>0?'<small style="display:block;color:var(--muted);font-size:10px">'+sent+'/'+total+' enviados</small>':'');
+    const green=total>0&&sent===total,failed=Number(info?.failed||0),delayed=Number(info?.delayed||0),pending=Number(info?.pending||0),delivered=Number(info?.delivered||0),opened=Number(info?.opened||0),accepted=Number(info?.accepted||0),unsent=Number(info?.unsent||0);
+    const parts=[delivered?delivered+' entregue(s)':'',opened?opened+' com abertura':'',accepted?accepted+' enviado(s), a aguardar entrega':'',failed?failed+' falha(s)':'',delayed?delayed+' em atraso':'',pending?pending+' pendente(s)':'',unsent?unsent+' por enviar':''].filter(Boolean);
+    const label=!info?'Estado de envio indisponível':total===0?'Nenhum documento real emitido':parts.join(' · ')||sent+' de '+total+' enviados';
+    const color=failed?'#dc2626':delayed||pending?'#b45309':green?'#16a34a':'#d1d5db';
+    return '<span role="img" aria-label="'+escapeHtml(label)+'" title="'+escapeHtml(label)+'" style="display:inline-block;font-size:20px;font-weight:700;line-height:1;color:'+color+'">'+(failed?'!':'✓')+'</span>'+(total>0?'<small style="display:block;color:var(--muted);font-size:10px">'+sent+'/'+total+' enviados</small><small style="display:block;color:var(--muted);font-size:10px">'+escapeHtml(parts.join(' · '))+'</small>':'');
   };
   main.innerHTML = `
     <div class="page-head">
@@ -2161,25 +2163,29 @@ async function openQuotePayments(id){
     const op=async(fn)=>{if(fizBusy||paymentBusy)return;fizBusy=true;refreshFizButtons();realPanel.querySelectorAll('button,input,select').forEach(x=>x.disabled=true);try{await fn();}catch(e){toast(e.message,'cancel');}finally{fizBusy=false;refreshFizButtons();if(realPanel.isConnected){realPanel.querySelectorAll('button,input,select').forEach(x=>x.disabled=x.dataset.blocked==='true');}}};
     const post=(path,body)=>api(base+path,{method:'POST',body:{...body,confirm:true}});
     const preview=async(invoice,remote)=>{const w=window.open('about:blank','_blank');if(!w){toast('Permita a abertura do PDF.','cancel');return;}w.opener=null;try{const p=await api(base+'/pdf?invoice_id='+invoice+'&remote_id='+encodeURIComponent(remote));w.location.href=p.url;}catch(e){w.close();toast(e.message,'cancel');}};
-    const status=x=>x==='sent'?'<span class="pill ok">✓ Email enviado</span>':x==='pending'?'<span class="pill warn">Envio por confirmar</span>':'<span class="pill">Email não enviado</span>';
-    async function reload(){
-      const d=await api(base+'/state');if(!realPanel.isConnected)return;realData=d;
+    const emailLabels={accepted:['Aceite · aguarda entrega','warn'],sent:['Enviado · aguarda entrega','warn'],delivered:['Entregue','ok'],opened:['Abertura detetada','ok'],clicked:['Clique detetado','ok'],delivery_delayed:['Entrega em atraso','warn'],queued:['Em fila','warn'],scheduled:['Agendado','warn'],pending:['Envio por confirmar','warn'],failed:['Falha no envio','err'],bounced:['Devolvido','err'],suppressed:['Bloqueado pelo Resend','err'],complained:['Denúncia de spam','err'],canceled:['Cancelado','err'],cancelled:['Cancelado','err'],unsent:['Por enviar','muted']};
+    const status=x=>{const [label,style]=emailLabels[x]||emailLabels.unsent;return '<span class="pill '+style+'">'+label+'</span>';};
+    const hasSend=x=>x&&x!=='unsent';
+    const history=x=>x.email_history?.length?'<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px">Histórico de envio ('+x.email_history.length+')</summary>'+x.email_history.map(h=>'<div style="font-size:12px;margin:6px 0">'+status(h.status)+' · '+esc(h.recipient)+'<div style="color:var(--muted)">Pedido: '+esc(fmtDateTime(h.sent_at))+(h.checked_at?' · Verificado: '+esc(fmtDateTime(h.checked_at)):' · Sem confirmação do fornecedor')+'</div></div>').join('')+'</details>':'';
+    async function reload(refreshEmail=false){
+      const d=await api(base+'/state'+(refreshEmail?'?refresh_email=1':''));if(!realPanel.isConnected)return;realData=d;
       if(d.client_nif){el('nif').value=d.client_nif;el('nif').readOnly=true;el('nif-hint').textContent='NIF da ficha do cliente. Para alterar, vá a Clientes.';el('check').textContent='Verificar cliente e séries';}else{el('nif').readOnly=false;el('nif-hint').textContent='NIF em falta. Ao guardar, fica registado na ficha do cliente.';el('check').textContent='Guardar NIF e verificar';}
       const enabled=d.config.manualEnabled;
       const remaining=Math.max(0,d.total-d.billed-d.reserved);
       el('new').dataset.blocked=String(!d.can_prepare);el('new').disabled=!d.can_prepare||fizBusy||paymentBusy;
       if(!d.can_prepare){el('editor').hidden=true;el('form').textContent='';el('new').textContent='Nova fatura';}
-      el('state').innerHTML='<p class="lede">'+(enabled?'Emissão fiscal real ativa · confirmação manual.':'Emissão fiscal real bloqueada · preparação de rascunhos disponível.')+'</p><div class="grid g-3" style="gap:8px;margin:12px 0">'+[['Faturado',d.billed],['Em preparação',d.reserved],['Por faturar',remaining]].map(([label,value])=>'<div class="card" style="padding:10px"><small style="color:var(--muted)">'+label+'</small><b style="display:block;font-size:16px">'+money(value)+'</b></div>').join('')+'</div><p class="lede">Email de envio: '+(d.billing_email?esc(d.billing_email)+(d.billing_email_custom?' · faturação':' · contacto'):'Não configurado. Edite a ficha do cliente.')+'</p>';
+      el('state').innerHTML='<p class="lede">'+(enabled?'Emissão fiscal real ativa · confirmação manual.':'Emissão fiscal real bloqueada · preparação de rascunhos disponível.')+'</p><div class="grid g-3" style="gap:8px;margin:12px 0">'+[['Faturado',d.billed],['Em preparação',d.reserved],['Por faturar',remaining]].map(([label,value])=>'<div class="card" style="padding:10px"><small style="color:var(--muted)">'+label+'</small><b style="display:block;font-size:16px">'+money(value)+'</b></div>').join('')+'</div><p class="lede">Email de envio: '+(d.billing_email?esc(d.billing_email)+(d.billing_email_custom?' · faturação':' · contacto'):'Não configurado. Edite a ficha do cliente.')+'</p><button id="qr-refresh-email" type="button" class="btn btn-ghost btn-sm">Atualizar estados dos envios</button>'+(d.tracking_warning?'<p class="lede" style="color:#9a6600">'+esc(d.tracking_warning)+'</p>':'');
+      el('refresh-email').onclick=()=>op(async()=>{await reload(true);if(state.view==='quotes')await go('quotes');});
       const button=(action,label,invoice,remote='',blocked=false)=>'<button type="button" class="btn btn-sm '+(['issue','receipt'].includes(action)?'btn-yellow':'btn-ghost')+'" data-action="'+action+'" data-invoice="'+invoice+'" data-remote="'+esc(remote)+'" data-blocked="'+blocked+'" '+(blocked?'disabled':'')+'>'+label+'</button>';
       el('docs').innerHTML=d.documents.map(x=>{
         const canSend=enabled&&!!d.billing_email&&x.email_status!=='pending';
         let html='<div class="card" style="padding:12px;margin-top:8px"><strong>'+esc(x.state==='ISSUED'?'Fatura '+(x.number||''):x.number||'Rascunho de fatura')+' · '+money(x.total)+'</strong> '+(x.state==='ISSUED'?'<span class="pill ok">Emitida</span>':x.state==='DRAFT'?'<span class="pill warn">Rascunho</span>':'<span class="pill warn">Por confirmar</span>')+'<p class="lede">'+esc(x.description)+' · '+esc(({service:'Serviço',advance:'Adiantamento',final:'Fatura final'})[x.mode]||x.mode)+'</p>';
         if(x.error)html+='<p>'+esc(x.error)+'</p>';
         if(x.state==='DRAFT')html+=button('pdf','Ver rascunho PDF',x.id,x.remote_id)+' '+button('issue','Emitir fatura real',x.id,'',!enabled);
-        if(x.state==='ISSUED')html+=status(x.email_status)+ ' '+button('pdf','Ver PDF',x.id,x.remote_id)+' '+button('email',x.email_status==='sent'?'Reenviar email':'Enviar email',x.id,x.remote_id,!canSend);
+        if(x.state==='ISSUED')html+=status(x.email_status)+ ' '+button('pdf','Ver PDF',x.id,x.remote_id)+' '+button('email',hasSend(x.email_status)?'Reenviar email':'Enviar email',x.id,x.remote_id,!canSend)+history(x);
         if(x.receipt_options.length){html+='<div class="field"><label>Pagamento para recibo</label><select data-payment="'+x.id+'">'+x.receipt_options.map(p=>'<option value="'+p.id+'" data-max="'+p.max_cents+'">'+esc(p.date)+' · '+esc(p.method)+' · '+money(p.max_cents)+'</option>').join('')+'</select><label>Valor do recibo (€)</label><input type="number" step="0.01" min="0.01" data-value="'+x.id+'" value="'+(x.receipt_options[0].max_cents/100).toFixed(2)+'"></div>'+button('receipt','Emitir recibo real',x.id,'',!enabled);}
         if(x.state==='ISSUED'&&x.receipt_remaining>0&&!x.receipt_options.length)html+='<p class="lede" style="font-size:12px;margin-top:8px">Sem pagamento disponível para emitir recibo. Registe o pagamento e o respetivo meio acima.</p>';
-        for(const r of x.receipts){html+='<div style="margin-top:8px;border-top:1px solid #eee;padding-top:8px"><strong>'+esc(r.number||'Recibo por confirmar')+' · '+money(r.total)+'</strong> '+status(r.email_status);if(r.state==='ISSUED')html+=' '+button('pdf','Ver PDF',x.id,r.remote_id)+' '+button('email',r.email_status==='sent'?'Reenviar recibo':'Enviar recibo',x.id,r.remote_id,!enabled||!d.billing_email||r.email_status==='pending');html+='</div>';}
+        for(const r of x.receipts){html+='<div style="margin-top:8px;border-top:1px solid #eee;padding-top:8px"><strong>'+esc(r.number||'Recibo por confirmar')+' · '+money(r.total)+'</strong> '+status(r.email_status);if(r.state==='ISSUED')html+=' '+button('pdf','Ver PDF',x.id,r.remote_id)+' '+button('email',hasSend(r.email_status)?'Reenviar recibo':'Enviar recibo',x.id,r.remote_id,!enabled||!d.billing_email||r.email_status==='pending')+history(r);html+='</div>';}
         return html+'</div>';
       }).join('')||'<div class="empty">Ainda não existem faturas reais associadas a este orçamento.</div>';
       el('docs').querySelectorAll('select[data-payment]').forEach(x=>x.onchange=()=>{el('docs').querySelector('[data-value="'+x.dataset.payment+'"]').value=(Number(x.selectedOptions[0].dataset.max)/100).toFixed(2);});
@@ -2190,7 +2196,7 @@ async function openQuotePayments(id){
         if(action==='issue'){if(!await window.duitConfirm('Emitir efetivamente a fatura REAL de '+money(x.total)+' para '+x.customer.name+'? Esta emissão tem validade fiscal.'))return;payload.fiscal_confirmation='EMITIR FATURA REAL';}
         if(action==='receipt'){const select=el('docs').querySelector('[data-payment="'+x.id+'"]'),v=Math.round(Number(el('docs').querySelector('[data-value="'+x.id+'"]').value)*100),p=x.receipt_options.find(o=>o.id===Number(select.value));if(!p||!Number.isSafeInteger(v)||v<=0||v>p.max_cents){toast('Valor inválido.','cancel');return;}if(!await window.duitConfirm('Emitir recibo REAL de '+money(v)+' para '+x.number+'?'))return;Object.assign(payload,{payment_id:p.id,receipt_cents:v,fiscal_confirmation:'EMITIR RECIBO REAL'});}
         if(action==='email'){if(!d.billing_email||!await window.duitConfirm('Enviar PDF real com template DUIT para '+d.billing_email+'?'))return;Object.assign(payload,{remote_id:remote,recipient:d.billing_email});}
-        if(!b.isConnected)return;await op(async()=>{try{await post('/'+action,payload);toast('Operação concluída.','check');}finally{await reload();if(state.view==='quotes')await go('quotes');}});
+        if(!b.isConnected)return;await op(async()=>{try{await post('/'+action,payload);toast('Operação concluída.','check');}finally{await reload(action==='email');if(state.view==='quotes')await go('quotes');}});
       });
     }
     el('check').onclick=()=>op(async()=>{
@@ -2222,7 +2228,7 @@ async function openQuotePayments(id){
       el('new').textContent=editor.hidden?'Nova fatura':'Fechar nova fatura';
       if(!editor.hidden&&realData.client_nif)await el('check').onclick();
     };
-    try{await reload();}catch(e){if(realPanel.isConnected)el('state').textContent=e.message;}
+    try{await reload(true);}catch(e){if(realPanel.isConnected)el('state').textContent=e.message;}
   }
   wrap.querySelectorAll('.qp-pick-payment').forEach(b=>b.onclick=()=>{
     if(fizBusy||paymentBusy)return;
