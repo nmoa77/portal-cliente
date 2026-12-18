@@ -2124,6 +2124,7 @@ async function openQuotePayments(id){
       <div class="modal-actions"><button id="qp-register" class="btn btn-ghost" type="submit">Registar pagamento</button></div>
     </form>
     <div style="margin-top:16px;border-top:1px solid var(--line-2);padding-top:14px;">
+      <div style="margin-bottom:14px"><button type="button" class="btn btn-ghost" id="qp-real-open">Preparar faturação real</button><div id="qp-real-panel" hidden></div></div>
       <h4 style="margin:0 0 6px;">Faturação · Sandbox</h4>
       <p class="lede" id="qp-fiz-summary" role="status">A verificar saldo disponível para faturar…</p>
       <div id="qp-fiz-totals" class="grid g-3" style="gap:8px;margin:12px 0;" hidden></div>
@@ -2153,6 +2154,7 @@ async function openQuotePayments(id){
   const issueBtn=wrap.querySelector('#qp-fiz-issue'),cycleBtn=wrap.querySelector('#qp-fiz-cycle'),detailBtn=wrap.querySelector('#qp-fiz-detail');
   const caeEl=wrap.querySelector('#qp-fiz-cae'),caeWrap=wrap.querySelector('#qp-fiz-cae-wrap'),fizSummary=wrap.querySelector('#qp-fiz-summary'),fizResult=wrap.querySelector('#qp-fiz-result');
   const registerBtn=wrap.querySelector('#qp-register'),closeBtn=wrap.querySelector('#qp-close');
+  const realOpen=wrap.querySelector('#qp-real-open'),realPanel=wrap.querySelector('#qp-real-panel');
   const descEl=wrap.querySelector('#qp-fiz-description'),descReset=wrap.querySelector('#qp-fiz-description-reset');
   let descEdited=false;
   const fizTotals=wrap.querySelector('#qp-fiz-totals'),fizHint=wrap.querySelector('#qp-fiz-hint'),paymentHint=wrap.querySelector('#qp-payment-hint'),useBalanceBtn=wrap.querySelector('#qp-fiz-use-balance');
@@ -2174,6 +2176,7 @@ async function openQuotePayments(id){
     fizHint.textContent=!fizBusy&&ready()&&amountValid()&&amountCents()>billing.remaining?'O valor indicado excede o saldo por faturar de '+fmtMoney(billing.remaining/100)+'. Use o saldo ou indique um valor inferior.':'';
     issueBtn.style.opacity=issueBtn.disabled?'0.5':'1';
     closeBtn.disabled=fizBusy||paymentBusy;
+    realOpen.disabled=fizBusy||paymentBusy;
     pctEl.disabled=amtEl.disabled=caeEl.disabled=fizBusy||paymentBusy;
     wrap.querySelectorAll('.qp-pick-payment,.qp-delete-payment').forEach(b=>b.disabled=fizBusy||paymentBusy);
     wrap.querySelectorAll('.qp-fiz-email').forEach(b=>b.disabled=Boolean(fizBusy||paymentBusy||!billing?.config?.sandboxEmailReady));
@@ -2267,6 +2270,25 @@ async function openQuotePayments(id){
       billing=null;fizTotals.hidden=true;fizTotals.style.display='none';fizResult.textContent='';fizSummary.textContent='Faturação indisponível: '+err.message;refreshFizButtons();
     }
   }
+  realOpen.onclick=()=>{
+    if(fizBusy||paymentBusy)return;
+    realPanel.hidden=!realPanel.hidden;
+    if(realPanel.hidden)return;
+    realPanel.innerHTML='<div class="card" style="margin-top:8px;padding:12px;border-left:3px solid #e6b800;"><h4>Faturação real · Verificação prévia</h4><p class="lede">Consulta da empresa, séries e ficha fiscal do cliente no FIZ. A emissão real continua bloqueada.</p><div class="field"><label>NIF do cliente no FIZ</label><input id="qp-real-nif" inputmode="numeric" maxlength="9" placeholder="NIF de 9 dígitos"></div><button type="button" class="btn btn-yellow btn-sm" id="qp-real-check">Verificar dados fiscais</button><div id="qp-real-result" role="status" style="margin-top:10px"></div></div>';
+    const nif=realPanel.querySelector('#qp-real-nif'),check=realPanel.querySelector('#qp-real-check'),result=realPanel.querySelector('#qp-real-result');
+    check.onclick=async()=>{
+      if(check.disabled||fizBusy||paymentBusy)return;
+      if(!/^\d{9}$/.test(nif.value.trim())){result.textContent='Indique um NIF de 9 dígitos.';return;}
+      check.disabled=true;result.textContent='A verificar ligação e dados fiscais…';
+      try{
+        const data=await api('/api/fiz/real/quotes/'+Number(id)+'/preflight?nif='+encodeURIComponent(nif.value.trim()));
+        if(!result.isConnected)return;
+        const company=data.company;
+        result.innerHTML='<div><strong>Empresa FIZ:</strong> '+escapeHtml(company.name)+' · '+escapeHtml(company.taxpayerNumber)+'</div><div><strong>Preparação FIZ:</strong> '+(company.readiness?.ready?'Confirmada':'Pendente')+'</div><div><strong>CAE:</strong> '+escapeHtml(company.cae.join(', '))+'</div><div><strong>Séries verificadas:</strong> '+(data.series.length?data.series.map(x=>escapeHtml(x.name)+(x.receiptVerified?' (FT e RG)':' (FT)')).join(', '):'Nenhuma')+'</div><div><strong>Cliente do orçamento:</strong> '+escapeHtml(data.quote.client)+'</div><div><strong>Total do orçamento:</strong> '+fmtMoney(data.quote.total/100)+'</div><div style="margin-top:8px">'+(data.customers.length?data.customers.map(c=>'<div class="card" style="padding:8px;margin-bottom:6px;"><strong>'+escapeHtml(c.name)+'</strong> · '+escapeHtml(c.nif)+'<div>'+escapeHtml([c.address,c.postalCode,c.city,c.country].filter(Boolean).join(', '))+'</div><div>'+escapeHtml(c.email)+'</div><span class="pill '+(c.complete?'ok':'warn')+'">'+(c.complete?'Ficha fiscal preenchida':'Ficha fiscal incompleta')+'</span></div>').join(''):'Não foi encontrado um cliente ativo com este NIF no FIZ.')+'</div><p class="lede">Confirme os dados com o orçamento. Nenhum documento foi criado ou emitido.</p>';
+      }catch(e){if(result.isConnected)result.textContent=e.message;}
+      finally{if(check.isConnected)check.disabled=false;}
+    };
+  };
   detailBtn.onclick=()=>{if(fizBusy||paymentBusy)return;wrap.remove();duitOpenFizQuote(Number(id));};
   caeEl.onchange=refreshFizButtons;
   descEl.oninput=()=>{descEdited=true;refreshFizButtons();};
