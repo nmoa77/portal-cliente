@@ -1581,27 +1581,23 @@ async function sendQuoteEmail(quoteId, kind='quote_sent') {
   return { ...delivery, public_token:publicToken };
 }
 
-// Admin-only indicators: documents and accepted email attempts from the active sandbox cycle.
+// Admin-only indicators for real fiscal documents and accepted email attempts.
 function quoteFizSendStates(db){
-  const tables=['fiz_invoices','fiz_invoice_receipts','fiz_test_cycles','fiz_document_emails'];
+  const tables=['fiz_real_invoices','fiz_real_receipts','fiz_real_emails'];
   if(!tables.every(name=>db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)))return new Map();
   const rows=db.prepare(`
-    WITH active AS (
-      SELECT i.id,i.quote_id,i.remote_id,i.state,i.snapshot FROM fiz_invoices i
-      LEFT JOIN fiz_test_cycles c ON c.quote_id=i.quote_id
-      WHERE i.test_cycle=COALESCE(c.cycle,1)
-    ), documents AS (
-      SELECT quote_id,remote_id,'INVOICE' AS kind FROM active
-      WHERE state='ISSUED' AND json_extract(snapshot,'$.type')='INVOICE'
+    WITH documents AS (
+      SELECT quote_id,remote_id,'INVOICE' AS kind FROM fiz_real_invoices
+      WHERE state='ISSUED' AND remote_id IS NOT NULL AND number IS NOT NULL
       UNION ALL
-      SELECT r.quote_id,r.remote_id,'RECEIPT' FROM fiz_invoice_receipts r
-      JOIN active i ON i.id=r.invoice_id AND i.quote_id=r.quote_id WHERE r.state='ISSUED'
+      SELECT r.quote_id,r.remote_id,'RECEIPT' FROM fiz_real_receipts r
+      JOIN fiz_real_invoices i ON i.id=r.invoice_id AND i.quote_id=r.quote_id
+      WHERE r.state='ISSUED' AND r.remote_id IS NOT NULL AND r.number IS NOT NULL
     ), sent AS (
-      SELECT DISTINCT quote_id,remote_id,kind FROM fiz_document_emails
-      WHERE state='ACCEPTED' AND COALESCE(provider_event,'') NOT IN ('failed','bounced','suppressed','canceled','complained')
+      SELECT DISTINCT quote_id,remote_id FROM fiz_real_emails WHERE state='ACCEPTED'
     )
     SELECT d.quote_id,d.kind,COUNT(*) AS total,COUNT(s.remote_id) AS sent
-    FROM documents d LEFT JOIN sent s ON s.quote_id=d.quote_id AND s.remote_id=d.remote_id AND s.kind=d.kind
+    FROM documents d LEFT JOIN sent s ON s.quote_id=d.quote_id AND s.remote_id=d.remote_id
     GROUP BY d.quote_id,d.kind
   `).all();
   const result=new Map();
