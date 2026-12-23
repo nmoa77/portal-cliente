@@ -56,7 +56,7 @@ express.static = function patchedStatic(root, options) {
 
     fs.readFile(adminPath, 'utf8', (err, html) => {
       if (err) return middleware(req, res, next);
-      const script = '<script src="/js/prospects-crm.js?v=20261130defaults3"></script><script src="/js/leads-admin.js?v=20261217-unread-leads"></script>';
+      const script = '<script src="/js/prospects-crm.js?v=20261130defaults3"></script><script src="/js/leads-admin.js?v=20261223-contact"></script>';
       const output = html.includes('/js/leads-admin.js')
         ? html
         : html.replace('</body>', `  ${script}\n</body>`);

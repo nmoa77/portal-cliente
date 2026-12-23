@@ -18,6 +18,8 @@ const leadRowsSql=`
              (SELECT f.conversion_service FROM prospect_cta_followup_sends f WHERE f.user_id=u.id AND f.converted_at IS NOT NULL ORDER BY f.id DESC LIMIT 1) cta_conversion_service,
              (SELECT MAX(f.converted_at) FROM prospect_cta_followup_sends f WHERE f.user_id=u.id) cta_converted_at,
              COALESCE(ls.status,'novo') lead_state,ls.read_at,
+             COALESCE(lc.stage,'novo') contact_stage,lc.next_contact_at,
+             (SELECT COUNT(*) FROM crm_lead_messages lm WHERE lm.user_id=u.id AND lm.kind='email') contact_messages,
              (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
              CASE WHEN ll.id IS NOT NULL THEN 'formulario'
                   WHEN c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%' THEN 'resposta_cta'
@@ -38,6 +40,7 @@ const leadRowsSql=`
       ) di ON di.user_id=u.id
       LEFT JOIN crm_lead_email_resends rr ON rr.id=(SELECT r.id FROM crm_lead_email_resends r WHERE r.lead_id=ll.id ORDER BY r.id DESC LIMIT 1)
       LEFT JOIN crm_lead_state ls ON ls.user_id=u.id
+      LEFT JOIN crm_lead_contact lc ON lc.user_id=u.id
       WHERE (
         ll.id IS NOT NULL
         OR (u.role='client' AND u.is_prospect=1 AND c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%')
@@ -65,6 +68,7 @@ module.exports=function(app){
 
 
   db.exec("CREATE TABLE IF NOT EXISTS crm_lead_email_resends(id INTEGER PRIMARY KEY,lead_id INTEGER NOT NULL,token TEXT NOT NULL UNIQUE,target_url TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',created_at TEXT DEFAULT(datetime('now')),sent_at TEXT,opened_at TEXT,clicked_at TEXT)");
+  require('./lead-contact')(app,{db,requireAdmin,leadRowsSql,...require('./email')});
   const resendBusy=new Set();
   app.post('/api/crm/leads/:id/resend-email',requireAdmin,async(req,res)=>{
     const id=Number(req.params.id);
@@ -76,7 +80,7 @@ module.exports=function(app){
       if(!lead)return res.status(404).json({error:'Lead sem Landing Page de origem.'});
       if(!lead.is_active||!lead.public_key)return res.status(409).json({error:'Landing Page de origem indisponível.'});
       if(!lead.email||!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(lead.email))return res.status(400).json({error:'Email do lead inválido.'});
-      const blocked=db.prepare("SELECT 1 FROM prospect_crm WHERE user_id=? AND lead_status='sem_interesse'").get(id);
+      const blocked=db.prepare("SELECT 1 FROM prospect_crm WHERE user_id=? AND lead_status='sem_interesse'").get(id)||db.prepare("SELECT 1 FROM crm_lead_contact WHERE user_id=? AND stage='sem_interesse'").get(id);
       if(blocked)return res.status(409).json({error:'Contacto marcado como sem interesse.'});
       const deletedTable=db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='deleted_prospects'").get();
       if(deletedTable&&db.prepare("SELECT 1 FROM deleted_prospects WHERE lower(trim(email))=lower(trim(?)) LIMIT 1").get(lead.email))return res.status(409).json({error:'Contacto marcado como não contactar.'});
@@ -158,6 +162,8 @@ module.exports=function(app){
     const tx=db.transaction(()=>{
       db.prepare('DELETE FROM landing_page_leads WHERE user_id=?').run(id);
       db.prepare('DELETE FROM crm_lead_state WHERE user_id=?').run(id);
+      db.prepare('DELETE FROM crm_lead_contact WHERE user_id=?').run(id);
+      db.prepare('DELETE FROM crm_lead_messages WHERE user_id=?').run(id);
     });
     tx();
     res.json({ok:true});

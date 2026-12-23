@@ -174,9 +174,10 @@ function inlineRemoteImages(html){
 }
 
 /* ---------- Entrega ---------- */
-async function sendViaResend({ to, subject, text, html, attachments = [], idempotencyKey }) {
+async function sendViaResend({ to, subject, text, html, attachments = [], idempotencyKey, replyTo }) {
   if (!RESEND_API_KEY) return { sent:false, status:'not_configured', id:null, error:'RESEND_API_KEY em falta' };
   const payload = { from: EMAIL_FROM, to: [to], subject };
+  if (replyTo) payload.reply_to = replyTo;
   if (text) payload.text = text;
   if (html) payload.html = html;
   if (Array.isArray(attachments) && attachments.length) payload.attachments = attachments;
@@ -229,7 +230,7 @@ async function listResendEmails(limit=500) {
   }
 }
 
-async function deliver(db, { to, subject, body, html, user_id = null, kind = 'generic', force = false, fileAttachments = [], idempotencyKey }) {
+async function deliver(db, { to, subject, body, html, user_id = null, kind = 'generic', force = false, fileAttachments = [], idempotencyKey, replyTo }) {
   const withUnsubscribe = addUnsubscribe(to, body, html);
   body = withUnsubscribe.body;
   html = withUnsubscribe.html;
@@ -279,7 +280,7 @@ async function deliver(db, { to, subject, body, html, user_id = null, kind = 'ge
     attachments=attachments.concat(inlined.attachments);
   }
 
-  return await sendViaResend({ to, subject, text: body || '', html: html || '', attachments, idempotencyKey });
+  return await sendViaResend({ to, subject, text: body || '', html: html || '', attachments, idempotencyKey, replyTo });
 }
 
 /* ---------- Templates (tratamento formal — você) ---------- */
