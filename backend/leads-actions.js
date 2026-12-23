@@ -20,6 +20,8 @@ const leadRowsSql=`
              COALESCE(ls.status,'novo') lead_state,ls.read_at,
              COALESCE(lc.stage,'novo') contact_stage,lc.next_contact_at,
              (SELECT COUNT(*) FROM crm_lead_messages lm WHERE lm.user_id=u.id AND lm.kind='email') contact_messages,
+             (SELECT COUNT(*) FROM crm_lead_messages lm WHERE lm.user_id=u.id AND lm.kind='email' AND lm.state='accepted') contact_sent_count,
+             cm.id contact_last_id,cm.state contact_last_state,cm.provider_event contact_last_event,cm.created_at contact_last_at,cm.checked_at contact_last_checked_at,
              (SELECT COUNT(*) FROM prospect_portal_messages pm WHERE pm.user_id=u.id AND pm.sender='prospect' AND pm.read_by_admin_at IS NULL) unread_messages,
              CASE WHEN ll.id IS NOT NULL THEN 'formulario'
                   WHEN c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%' THEN 'resposta_cta'
@@ -41,6 +43,7 @@ const leadRowsSql=`
       LEFT JOIN crm_lead_email_resends rr ON rr.id=(SELECT r.id FROM crm_lead_email_resends r WHERE r.lead_id=ll.id ORDER BY r.id DESC LIMIT 1)
       LEFT JOIN crm_lead_state ls ON ls.user_id=u.id
       LEFT JOIN crm_lead_contact lc ON lc.user_id=u.id
+      LEFT JOIN crm_lead_messages cm ON cm.rowid=(SELECT m.rowid FROM crm_lead_messages m WHERE m.user_id=u.id AND m.kind='email' ORDER BY m.created_at DESC,m.rowid DESC LIMIT 1)
       WHERE (
         ll.id IS NOT NULL
         OR (u.role='client' AND u.is_prospect=1 AND c.outreach_response_reason LIKE 'Resposta ao seguimento CTA%')

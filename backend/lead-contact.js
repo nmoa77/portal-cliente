@@ -25,11 +25,9 @@ module.exports=function(app,{db,requireAdmin,leadRowsSql,deliver,T,fetcher=globa
    try{const id=Number(req.params.id),lead=lookup(id);if(!lead)return res.status(404).json({error:'Lead não encontrado.'});await fn(req,res,lead,id);}
    catch(e){console.warn('[lead contact]',e.code||e.name);if(!res.headersSent)res.status(500).json({error:'Não foi possível concluir a operação.'});}
  });
- attach('get','',async(req,res,lead,id)=>{
+ const refreshRows=async rows=>{
    let warning=null;
-   if(req.query.refresh==='1'){
      const key=String(env.RESEND_READ_API_KEY||env.RESEND_API_KEY||'').trim();
-     const rows=db.prepare("SELECT id,provider_id,recipient FROM crm_lead_messages WHERE user_id=? AND state='accepted' AND provider_id IS NOT NULL AND (checked_at IS NULL OR checked_at<datetime('now','-30 seconds')) ORDER BY COALESCE(checked_at,''),created_at DESC LIMIT 8").all(id);
      if(rows.length&&!key)warning='Consulta do Resend não configurada.';
      for(const [i,row] of rows.entries()){
        if(!key)break;
@@ -43,6 +41,25 @@ module.exports=function(app,{db,requireAdmin,leadRowsSql,deliver,T,fetcher=globa
          else warning='Um ou mais estados não puderam ser confirmados.';
        }catch(_){warning='Não foi possível consultar o Resend neste momento.';break;}
      }
+
+   return warning;
+ };
+ let listRefreshBusy=false;
+ app.get('/api/crm/leads/message-status',requireAdmin,async(req,res)=>{
+   if(listRefreshBusy)return res.status(429).json({error:'Atualização em curso.'});
+   listRefreshBusy=true;
+   try{
+     const rows=db.prepare("SELECT id,provider_id,recipient FROM crm_lead_messages WHERE id IN (SELECT contact_last_id FROM ("+leadRowsSql+")) AND state='accepted' AND provider_id IS NOT NULL AND (checked_at IS NULL OR checked_at<datetime('now','-30 seconds')) ORDER BY COALESCE(checked_at,''),created_at DESC LIMIT 8").all();
+     const warning=await refreshRows(rows);
+     res.json({leads:db.prepare(leadRowsSql).all().map(l=>({user_id:l.user_id,contact_messages:l.contact_messages,contact_sent_count:l.contact_sent_count,contact_last_state:l.contact_last_state,contact_last_event:l.contact_last_event,contact_last_at:l.contact_last_at,contact_last_checked_at:l.contact_last_checked_at})),warning});
+   }catch(e){console.warn('[lead contact status]',e.code||e.name);res.status(500).json({error:'Não foi possível atualizar os estados.'});}
+   finally{listRefreshBusy=false;}
+ });
+ attach('get','',async(req,res,lead,id)=>{
+   let warning=null;
+   if(req.query.refresh==='1'){
+     const rows=db.prepare("SELECT id,provider_id,recipient FROM crm_lead_messages WHERE user_id=? AND state='accepted' AND provider_id IS NOT NULL AND (checked_at IS NULL OR checked_at<datetime('now','-30 seconds')) ORDER BY COALESCE(checked_at,''),created_at DESC LIMIT 8").all(id);
+     warning=await refreshRows(rows);
    }
    res.json(data(lead,warning));
  });
