@@ -1218,7 +1218,7 @@ async function viewDuitMedia(main) {
   main.innerHTML = `
     <div class="page-head">
       <div><div class="eyebrow">GESTÃO DE REDES SOCIAIS</div><h1>Duit Media</h1>
-      <p class="lede">Ligue e verifique as contas Facebook e Instagram de cada cliente. Crie os conteúdos no Calendário.</p></div>
+      <p class="lede">Ligue e verifique as contas Facebook, Instagram e LinkedIn de cada cliente. Crie os conteúdos no Calendário.</p></div>
       <div class="page-head-actions" style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-yellow btn-sm" onclick="go('duit-media-stories')">${svg('bell')} Stories no Android</button>
         <button class="btn btn-ghost btn-sm" onclick="go('calendar')">${svg('cal')} Abrir calendário</button>
@@ -1226,7 +1226,65 @@ async function viewDuitMedia(main) {
     </div>
     <iframe title="Contas ligadas Duit Media" src="/social-stories.html?mode=accounts&embed=admin"
       style="display:block;width:100%;height:580px;min-height:450px;border:0;background:transparent;border-radius:16px"
-      loading="eager"></iframe>`;
+      loading="eager"></iframe>
+    <section id="duit-linkedin-panel" style="border:1px solid #e6e6e6;border-radius:16px;padding:24px;margin-top:18px;background:#fff">
+      <h2 style="margin:0 0 8px">LinkedIn</h2>
+      <p class="muted" style="margin-bottom:16px">Ligue o perfil pessoal ou uma página de empresa a um cliente. A publicação ainda não está ativa.</p>
+      <div id="duit-linkedin-content">A verificar configuração…</div>
+    </section>`;
+  await loadDuitLinkedIn();
+}
+
+async function loadDuitLinkedIn(){
+  const root=document.getElementById('duit-linkedin-content');
+  if(!root)return;
+  try {
+    const data=await api('/api/linkedin/accounts');
+    if(!root.isConnected)return;
+    const clients=state.clients.filter(c=>!c.is_prospect&&!c.parent_user_id);
+    const clientName=id=>clientOptionLabel(clients.find(c=>Number(c.id)===Number(id)));
+    const kind=t=>t==='personal'?'Perfil pessoal':'Página de empresa';
+    const label=(t)=>data.configured[t]?'Configurada':'Por configurar';
+    root.innerHTML=`
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <select id="linkedin-client" aria-label="Cliente LinkedIn" style="min-width:200px;max-width:100%;padding:10px;border:1px solid #ddd;border-radius:8px"><option value="">Selecionar cliente</option>${clients.map(c=>`<option value="${Number(c.id)}">${escapeHtml(clientOptionLabel(c))}</option>`).join('')}</select>
+        <button class="btn btn-ghost btn-sm" data-connect="personal" ${data.configured.personal?'':'disabled'}>Ligar perfil pessoal</button>
+        <button class="btn btn-yellow btn-sm" data-connect="business" ${data.configured.business?'':'disabled'}>Ligar página de empresa</button>
+      </div>
+      <p class="muted" style="margin-bottom:16px">Aplicação pessoal: ${label('personal')} · Aplicação empresarial: ${label('business')}</p>
+      <p id="linkedin-feedback" role="status" style="color:#987014;margin-bottom:12px">${escapeHtml(data.notice||'')}</p>
+      ${data.pending.map(p=>`<div style="padding:14px;border:1px solid #eadc92;border-radius:12px;margin:12px 0">
+        <strong>Confirmar ${kind(p.type)} · ${escapeHtml(clientName(p.client_id))}</strong>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px">
+           <select data-candidate="${p.type}" style="padding:10px;border-radius:8px;border:1px solid #ddd"><option value="">Escolher conta autorizada</option>${p.candidates.map(c=>`<option value="${escapeHtml(c.urn)}">${escapeHtml(c.name)}</option>`).join('')}</select>
+           <button class="btn btn-yellow btn-sm" data-select="${p.type}">Confirmar ligação</button>
+        </div></div>`).join('')}
+      <div>${data.accounts.length?data.accounts.map(a=>`<div style="padding:16px;border:1px solid #e6e6e6;border-radius:12px;margin-top:10px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap">
+        <div><strong>${escapeHtml(a.name)}</strong> · ${kind(a.type)}
+        <p class="muted">${escapeHtml(a.client_company||a.client_name||'Cliente')} · ${a.expires_at>Date.now()?'Autorização guardada até '+new Date(a.expires_at).toLocaleDateString('pt-PT'):'Autorização expirada'}</p></div>
+        <button class="btn btn-ghost btn-sm" data-remove="${Number(a.id)}">Desligar</button></div>`).join(''):'<p class="muted">Nenhuma conta LinkedIn ligada.</p>'}</div>`;
+    const feedback=root.querySelector('#linkedin-feedback');
+    async function action(btn,fn){btn.disabled=true;feedback.textContent='';try{await fn();}catch(e){feedback.textContent=e.message||'Não foi possível concluir a operação.';}finally{btn.disabled=false;}}
+    root.querySelectorAll('[data-connect]').forEach(btn=>btn.onclick=()=>action(btn,async()=>{
+      const id=Number(root.querySelector('#linkedin-client').value);
+      if(!id)throw Error('Selecione o cliente primeiro.');
+      const r=await api('/api/linkedin/'+btn.dataset.connect+'/connect',{method:'POST',body:{client_id:id}});
+      const url=new URL(r.url);
+      if(url.origin!=='https://www.linkedin.com')throw Error('Endereço de autorização inválido.');
+      location.assign(url.href);
+    }));
+    root.querySelectorAll('[data-select]').forEach(btn=>btn.onclick=()=>action(btn,async()=>{
+      const t=btn.dataset.select;
+      const urn=root.querySelector('[data-candidate="'+t+'"]').value;
+      if(!urn)throw Error('Escolha a conta a ligar.');
+      await api('/api/linkedin/'+t+'/select',{method:'POST',body:{urn}});
+      await loadDuitLinkedIn();
+    }));
+    root.querySelectorAll('[data-remove]').forEach(btn=>btn.onclick=()=>{
+      if(!confirm('Desligar esta conta LinkedIn do portal?'))return;
+      action(btn,async()=>{await api('/api/linkedin/accounts/'+btn.dataset.remove,{method:'DELETE'});await loadDuitLinkedIn();});
+    });
+  }catch(e){if(root.isConnected)root.textContent=e.message||'Não foi possível carregar as ligações LinkedIn.';}
 }
 
 /* Stories dentro do portal (menu lateral permanece visível).
