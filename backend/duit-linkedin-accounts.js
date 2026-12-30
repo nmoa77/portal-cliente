@@ -132,7 +132,24 @@ function register(app){
     if(!c||!row||row.type!==type||row.admin_id!==req.user.id||row.expires_at<=Date.now())return res.status(403).send('Autorização LinkedIn inválida ou expirada. Volte ao Duit Media.');
     db.prepare('DELETE FROM duit_linkedin_states WHERE state=?').run(row.state);
     try{
-      if(req.query.error||!req.query.code)throw failure('Autorização LinkedIn recusada ou não concluída. Verifique as permissões da aplicação.');
+      if(req.query.error||!req.query.code){
+        const code=typeof req.query.error==='string'?req.query.error:'';
+        const kind=type==='business'?'Página de empresa':'Perfil pessoal';
+        const expected=scopes[type].split(' ').join(', ');
+        const messages={
+          unauthorized_scope_error:'A aplicação não tem todas as permissões pedidas ('+expected+'). Verifique Auth → OAuth 2.0 scopes.',
+          invalid_scope:'A aplicação não tem todas as permissões pedidas ('+expected+'). Verifique Auth → OAuth 2.0 scopes.',
+          access_denied:'O acesso foi recusado no LinkedIn. Confirme a autorização e o estado do produto no separador Products.',
+          user_cancelled_authorize:'Autorização cancelada. Volte a ligar a conta e aceite o pedido.',
+          user_cancelled_login:'Login cancelado. Volte a ligar a conta.',
+          invalid_request:'Pedido inválido. Confirme o Client ID e o URL de redirecionamento no separador Auth.',
+          temporarily_unavailable:'Serviço temporariamente indisponível. Tente novamente.',
+          server_error:'Erro temporário do LinkedIn. Tente novamente.'
+        };
+        // Do not display or log provider descriptions, OAuth codes, or tokens.
+        const known=Object.hasOwn(messages,code);
+        throw failure(kind+': '+(known?messages[code]+' ('+code+')':'Autorização não concluída. Confirme Products e Auth → OAuth 2.0 scopes: '+expected+'.'));
+      }
       const t=await json('https://www.linkedin.com/oauth/v2/accessToken',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:String(req.query.code),redirect_uri:c.callback,client_id:c.id,client_secret:c.secret})});
       if(!t.access_token||!Number.isFinite(Number(t.expires_in))||Number(t.expires_in)<=0)throw failure('LinkedIn não devolveu um token válido.');
       if(t.scope){const granted=new Set(String(t.scope).split(/[ ,]+/));if(!scopes[type].split(' ').every(s=>granted.has(s)))throw failure('As permissões necessárias não foram concedidas.');}
