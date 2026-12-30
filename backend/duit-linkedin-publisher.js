@@ -16,8 +16,13 @@ function validImage(buf,mime){
  (mime==='image/png'&&buf.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))));
 }
 function uploadUrl(raw){
- const u=new URL(raw);
- if(u.protocol!=='https:'||u.hostname!=='api.linkedin.com'||u.port||u.username||u.password||!u.pathname.startsWith('/mediaUpload/'))
+ let u;
+ try{u=new URL(raw);}catch(_){throw safeError('LinkedIn não devolveu um URL de upload válido. Não foi enviado o conteúdo.');}
+ // Both official Assets API upload locations are documented by LinkedIn.
+ // Restrict the bearer token to HTTPS, exact hosts and upload paths; never follow redirects.
+ const allowed=(u.hostname==='api.linkedin.com'&&u.pathname.startsWith('/mediaUpload/'))||
+               (u.hostname==='www.linkedin.com'&&u.pathname.startsWith('/dms-uploads/'));
+ if(u.protocol!=='https:'||!allowed||u.port||u.username||u.password||u.hash)
    throw safeError('URL de upload LinkedIn não reconhecido. Não foi enviado o conteúdo.');
  return u.href;
 }
@@ -41,8 +46,13 @@ async function send(job,account,token){
   const data=(await init.json()).value;
   const asset=data?.asset;
   if(!/^urn:li:digitalmediaAsset:[a-zA-Z0-9_-]+$/.test(asset||''))throw safeError('LinkedIn não devolveu uma imagem válida.');
-  const url=uploadUrl(data?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest']?.uploadUrl);
-  await request(url,token,{method:'PUT',headers:{'Content-Type':job.image_mime},body:job.image},'Upload da imagem');
+  const mechanism=data?.uploadMechanism?.['com.linkedin.digitalmedia.uploading.MediaUploadHttpRequest'];
+  const url=uploadUrl(mechanism?.uploadUrl);
+  const headers={'Content-Type':job.image_mime};
+  // LinkedIn's current upload response can request this image-only header.
+  if(Object.entries(mechanism?.headers||{}).some(([k,v])=>k.toLowerCase()==='media-type-family'&&v==='STILLIMAGE'))
+    headers['media-type-family']='STILLIMAGE';
+  await request(url,token,{method:'PUT',headers,body:job.image},'Upload da imagem');
   share.shareMediaCategory='IMAGE';
   share.media=[{status:'READY',media:asset}];
  }
