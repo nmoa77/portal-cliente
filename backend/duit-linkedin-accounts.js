@@ -1,5 +1,5 @@
 'use strict';
-// Separate LinkedIn apps. Authorization only; never publishes.
+// Separate LinkedIn apps; authorization and account management.
 const crypto = require('crypto');
 const express = require('express');
 const db = require('./db');
@@ -119,7 +119,9 @@ function register(app){
     res.json({ok:true});
   });
   router.delete('/accounts/:id',(req,res)=>{
-    const out=db.prepare('DELETE FROM duit_linkedin_accounts WHERE id=?').run(Number(req.params.id));
+    const id=Number(req.params.id);
+    if(db.prepare("SELECT id FROM duit_linkedin_posts WHERE account_id=? AND status IN ('draft','scheduled','processing','review') LIMIT 1").get(id))return res.status(409).json({error:'Existem publicações LinkedIn pendentes. Resolva-as antes de desligar o perfil.'});
+    const out=db.prepare('DELETE FROM duit_linkedin_accounts WHERE id=?').run(id);
     if(!out.changes)return res.status(404).json({error:'Conta não encontrada.'});
     res.json({ok:true});
   });
@@ -162,4 +164,4 @@ function register(app){
     res.redirect(303,'/admin.html#duit-media');
   });
 }
-module.exports={register};
+module.exports={register,cfg};

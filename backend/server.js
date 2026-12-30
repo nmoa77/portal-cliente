@@ -117,6 +117,7 @@ require('./duit-social-stories').register(app);
 // Ligação segura de contas profissionais à Meta (ainda sem publicar conteúdos).
 require('./duit-meta-accounts').register(app);
 require('./duit-linkedin-accounts').register(app);
+require('./duit-linkedin-publisher').register(app);
 // Exportação histórica pontual, independente dos relatórios mensais.
 require('./meta-report-custom-christmas').register(app);
 // Publicador protegido: desativado por defeito; depende de contas Meta selecionadas.

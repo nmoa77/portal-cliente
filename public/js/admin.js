@@ -1151,7 +1151,7 @@ async function deleteProject(id) {
    Ao fechar, a vista do calendário recarrega os dados atuais. */
 function openDuitMediaCalendar(opts = {}) {
   document.getElementById('duit-media-calendar-modal')?.remove();
-  const url = new URL('/social-stories.html', window.location.origin);
+  const url = new URL(opts.linkedin ? '/linkedin-publisher.html' : '/social-stories.html', window.location.origin);
   url.searchParams.set('embed', 'calendar');
   url.searchParams.set('mode', 'compose');
   if (opts.kind) url.searchParams.set('kind', String(opts.kind));
@@ -1229,7 +1229,7 @@ async function viewDuitMedia(main) {
       loading="eager"></iframe>
     <section id="duit-linkedin-panel" style="border:1px solid #e6e6e6;border-radius:16px;padding:24px;margin-top:18px;background:#fff">
       <h2 style="margin:0 0 8px">LinkedIn</h2>
-      <p class="muted" style="margin-bottom:16px">Ligue o perfil pessoal ou uma página de empresa a um cliente. A publicação ainda não está ativa.</p>
+      <p class="muted" style="margin-bottom:16px">Ligue o perfil pessoal ou uma página de empresa a um cliente. Já pode criar publicações para perfis pessoais. As páginas de empresa aguardam aprovação.</p>
       <div id="duit-linkedin-content">A verificar configuração…</div>
     </section>`;
   await loadDuitLinkedIn();
@@ -1251,7 +1251,7 @@ async function loadDuitLinkedIn(){
         <button class="btn btn-ghost btn-sm" data-connect="personal" ${data.configured.personal?'':'disabled'}>Ligar perfil pessoal</button>
         <button class="btn btn-yellow btn-sm" data-connect="business" ${data.configured.business?'':'disabled'}>Ligar página de empresa</button>
       </div>
-      <p class="muted" style="margin-bottom:16px">Aplicação pessoal: ${label('personal')} · Aplicação empresarial: ${label('business')}</p>
+      <div style="margin:12px 0"><button class="btn btn-ghost btn-sm" onclick="openDuitMediaCalendar({linkedin:true})">Nova publicação LinkedIn</button></div><p class="muted" style="margin-bottom:16px">Aplicação pessoal: ${label('personal')} · Aplicação empresarial: ${label('business')}</p>
       <p id="linkedin-feedback" role="status" style="color:#987014;margin-bottom:12px">${escapeHtml(data.notice||'')}</p>
       ${data.pending.map(p=>`<div style="padding:14px;border:1px solid #eadc92;border-radius:12px;margin:12px 0">
         <strong>Confirmar ${kind(p.type)} · ${escapeHtml(clientName(p.client_id))}</strong>
@@ -1317,7 +1317,9 @@ async function viewCalendar(main) {
   const socialClientIds = new Set(state.clients.filter(c =>
     Number(c.social_subs || 0) > 0 && !c.is_prospect && !c.parent_user_id
   ).map(c => Number(c.id)));
-  if (state.calClientFilter !== 'all' && !socialClientIds.has(Number(state.calClientFilter))) {
+  const linkedinAccounts=await api('/api/linkedin-publisher/accounts').catch(()=>[]);
+  const calendarClientIds=new Set([...socialClientIds,...linkedinAccounts.map(a=>Number(a.client_id))]);
+  if (state.calClientFilter !== 'all' && !calendarClientIds.has(Number(state.calClientFilter))) {
     state.calClientFilter = 'all';
   }
   const filter = state.calClientFilter;
@@ -1336,7 +1338,8 @@ async function viewCalendar(main) {
   const metaQuery = new URLSearchParams({start:windowStart,end:windowEnd});
   if(filter!=='all')metaQuery.set('client_id',String(filter));
   const metaJobs = await api('/api/duit-social/publisher/calendar?'+metaQuery.toString()).catch(()=>[]);
-  const calendarMetaJobs = metaJobs.filter(j=>socialClientIds.has(Number(j.client_id))).map(j=>({
+  const linkedinJobs=await api('/api/linkedin-publisher/calendar?'+metaQuery.toString()).catch(()=>[]);
+  const calendarMetaJobs = [...metaJobs.filter(j=>socialClientIds.has(Number(j.client_id))),...linkedinJobs].map(j=>({
     ...j,calendarDay:new Date(j.scheduled_at).toLocaleDateString('sv-SE',{timeZone:'Europe/Lisbon'})
   }));
   // Editorial e Meta são DOIS cartões independentes, mesmo se ligados
@@ -1364,13 +1367,13 @@ async function viewCalendar(main) {
     const status = metaStatusColors[j.status] || metaStatusColors.draft;
     const channels = Array.isArray(j.networks) ? j.networks : [];
     const channelLabel = channels.map(network => ({
-      instagram:'Instagram',facebook:'Facebook',threads:'Threads'
+      instagram:'Instagram',facebook:'Facebook',threads:'Threads',linkedin:'LinkedIn'
     }[network] || network)).join(' + ') || 'Rede por definir';
     const typeLabel = j.kind==='reel'?'Reel':j.kind==='carousel'?'Carrossel':'Post';
     const clientLabel = j.client_company||j.client_name||'Cliente';
     const time = calendarTime(j);
     const timeLabel = time ? time+' · ' : '';
-    return `<a href="#" onclick="event.preventDefault();event.stopPropagation();openDuitMediaCalendar({publication:${j.id}})" class="cal-post"
+    return `<a href="#" onclick="event.preventDefault();event.stopPropagation();openDuitMediaCalendar({publication:${j.id},linkedin:${j.linkedin===true}})" class="cal-post"
       style="display:block;text-decoration:none;background:${status.background};color:${status.text};border:1px solid ${status.border};border-radius:8px;padding:7px;margin-top:5px;"
       title="${escapeHtml(timeLabel+typeLabel+' · '+clientLabel+' · '+channelLabel+' · '+status.label)}">
       <span aria-hidden="true" style="font-weight:800;margin-right:3px">${status.icon}</span>
@@ -1427,7 +1430,7 @@ async function viewCalendar(main) {
     <div class="cal-toolbar">
       <div class="cal-filters">
         <button class="cal-filter ${filter === 'all' ? 'active' : ''}" onclick="setCalFilter('all')">Todos</button>
-        ${state.clients.filter(c => socialClientIds.has(Number(c.id))).map(c => `
+        ${state.clients.filter(c => calendarClientIds.has(Number(c.id))).map(c => `
           <button class="cal-filter ${filter == c.id ? 'active' : ''}" onclick="setCalFilter(${c.id})">
             ${escapeHtml(c.company || c.name)}
           </button>
@@ -1436,6 +1439,7 @@ async function viewCalendar(main) {
       <div style="display:flex; gap:6px; flex-wrap:wrap;">
         <button class="btn btn-yellow btn-sm" onclick="openNewPostForDate('${mode === 'day' ? state.calDay : ''}')">${svg('plus')} Novo post</button>
         <button class="btn btn-ghost btn-sm" onclick="openDuitMediaCalendar({date:'${mode === 'day' ? state.calDay : ''}',client:'${filter === 'all' ? '' : filter}'})">Criar conteúdo Meta / Story</button>
+        <button class="btn btn-ghost btn-sm" onclick="openDuitMediaCalendar({linkedin:true,date:'${mode === 'day' ? state.calDay : ''}',client:'${filter === 'all' ? '' : filter}'})">Criar publicação LinkedIn</button>
         <a class="btn btn-ghost btn-sm" href="/social-stories.html?mode=accounts">Gerir contas Meta</a>
         ${filter !== 'all'
           ? `<button class="btn btn-ghost btn-sm" onclick="openGenPosts()">${svg('cal')} Gerar posts do mês</button>`

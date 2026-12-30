@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DUIT Media · LinkedIn</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap');
+*{box-sizing:border-box}body{margin:0;background:#f3f4f5;color:#171717;font-family:Montserrat,system-ui,sans-serif;font-size:14px}main{max-width:1080px;margin:0 auto;padding:30px 24px}h1{font-size:30px;letter-spacing:-1px;margin:0 0 8px}h2{font-size:17px;margin:0 0 14px}p{line-height:1.55}.muted{color:#777;font-size:12px}.layout{display:grid;grid-template-columns:1.1fr .9fr;gap:20px;margin-top:24px}.card{background:white;border:1px solid #e6e6e6;border-radius:16px;padding:24px;min-width:0}label{display:block;font-weight:600;margin:18px 0 7px;font-size:12px}select,textarea,input{font:inherit;width:100%;padding:12px;border:1px solid #ddd;border-radius:10px;background:white;color:#111}textarea{resize:vertical;min-height:180px}button,a.button{font:inherit;font-weight:600;padding:11px 15px;border:1px solid #ddd;border-radius:10px;background:white;color:#111;cursor:pointer;text-decoration:none}button.primary{background:#ffd200;border-color:#ffd200}button:disabled{opacity:.5;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}.preview-image{width:100%;max-height:430px;object-fit:contain;background:#f7f7f7;border-radius:8px}.profile{display:flex;align-items:center;gap:10px;margin-bottom:15px}.in{background:#0a66c2;color:white;border-radius:8px;width:42px;height:42px;display:grid;place-items:center;font-size:26px;font-weight:800}.preview-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.status{border-radius:8px;background:#fff3ca;padding:10px;overflow-wrap:anywhere}.status:empty{display:none}.error{color:#a72922}.published{color:#216e38}.danger{color:#a72922}section[hidden],button[hidden],img[hidden],div[hidden],p[hidden]{display:none!important}@media(max-width:720px){.layout{grid-template-columns:1fr}main{padding:18px 12px}.card{padding:18px}}
+</style></head><body><main>
+<h1>Publicação LinkedIn</h1><p class="muted" style="margin-top:0">Perfil pessoal · Publicação pública</p>
+<div class="layout"><section class="card"><h2>Conteúdo</h2>
+<p id="status" class="status" role="status">A carregar…</p>
+<label for="account">Perfil LinkedIn</label><select id="account"><option value="">Selecionar perfil</option></select>
+<p class="muted" id="account-info"></p>
+<label for="caption">Legenda</label><textarea id="caption" maxlength="3000" placeholder="O que gostaria de partilhar?"></textarea><p class="muted" id="count" style="text-align:right;margin:4px 0">0 / 3000</p>
+<label for="image">Imagem (opcional)</label><input id="image" type="file" accept="image/jpeg,image/png"><p class="muted">JPG ou PNG · até 8 MB</p><button id="remove-image" type="button" hidden>Remover imagem</button>
+<label for="datetime">Data e hora (Portugal)</label><input id="datetime" type="datetime-local">
+<div class="actions"><button id="save">Gravar rascunho</button><button id="schedule" class="primary">Agendar</button><button id="publish">Publicar agora</button></div>
+<div class="actions" id="other-actions" hidden><button id="cancel" hidden>Cancelar agendamento</button><button id="delete" class="danger" hidden>Apagar rascunho</button><button id="review-no" hidden>Confirmei que não foi publicado</button><button id="review-yes" hidden>Confirmar publicação existente</button><a id="open-post" class="button" hidden target="_blank" rel="noopener noreferrer">Abrir no LinkedIn</a></div>
+</section><section class="card"><h2>Pré-visualização</h2><div class="profile"><div class="in">in</div><div><strong id="preview-name">Perfil LinkedIn</strong><div class="muted">Público</div></div></div>
+<div id="preview-text" class="preview-text muted">A legenda aparece aqui.</div><img id="preview-image" class="preview-image" hidden alt="Imagem da publicação" style="margin-top:15px"><p class="muted">Pré-visualização indicativa.</p></section></div>
+</main><script src="/js/duit-dialogs.js?v=20261117b"></script><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const query=new URLSearchParams(location.search);
+const base='/api/linkedin-publisher';
+let job=null,accounts=[],newImage=null,removeImage=false,objectUrl=null,busy=false;
+const actions=['save','schedule','publish','cancel','delete','review-no','review-yes','remove-image'];
+const request=async(path,opts={})=>{
+ const r=await fetch(base+path,{credentials:'same-origin',...opts});
+ if(r.status===401)throw Error('Sessão expirada. Volte a entrar no portal.');
+ const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||'Erro na operação (HTTP '+r.status+').');return data;
+};
+const json=(method,body)=>({method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+const show=(message,error=false)=>{$('status').textContent=message;$('status').classList.toggle('error',error);};
+const dateValue=iso=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(iso)).replace(' ','T');
+const inputDate=()=>{
+ if(Intl.DateTimeFormat().resolvedOptions().timeZone!=='Europe/Lisbon')throw Error('Defina o fuso horário do dispositivo como Europe/Lisbon antes de guardar ou agendar.');
+ const date=new Date($('datetime').value);if(!Number.isFinite(date.getTime()))throw Error('Indique uma data e hora válidas.');return date.toISOString();
+};
+function redraw(){
+ const account=accounts.find(a=>String(a.id)===$('account').value);
+ $('preview-name').textContent=account?.name||job?.account_name||'Perfil LinkedIn';
+ $('account-info').textContent=account?'Autorização até '+new Date(account.expires_at).toLocaleDateString('pt-PT'):'Ligue um perfil em Duit Media.';
+ $('count').textContent=$('caption').value.length+' / 3000';
+ $('preview-text').textContent=$('caption').value||'A legenda aparece aqui.';
+ if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl=null;}
+ const img=$('preview-image');
+ if(newImage){objectUrl=URL.createObjectURL(newImage);img.src=objectUrl;img.hidden=false;}
+ else if(job?.image_mime&&!removeImage){img.src=base+'/posts/'+job.id+'/image?updated='+encodeURIComponent(job.updated_at);img.hidden=false;}
+ else{img.removeAttribute('src');img.hidden=true;}
+ $('remove-image').hidden=img.hidden||job&&job.status!=='draft';
+ const draft=!job||job.status==='draft';
+ for(const id of ['caption','datetime','image'])$(id).disabled=!draft||busy;
+ $('account').disabled=!!job||busy;
+ for(const id of ['save','schedule','publish'])$(id).hidden=!draft;
+ $('cancel').hidden=job?.status!=='scheduled';
+ $('delete').hidden=!(job&&draft);
+ $('review-no').hidden=job?.status!=='review';
+ $('review-yes').hidden=job?.status!=='review';
+ $('open-post').hidden=job?.status!=='published'||!job.remote_id;
+ if(!$('open-post').hidden)$('open-post').href='https://www.linkedin.com/feed/update/'+encodeURIComponent(job.remote_id)+'/';
+ $('other-actions').hidden=!job;
+ for(const id of actions)$(id).disabled=busy;
+ if(!account)$('schedule').disabled=$('publish').disabled=$('save').disabled=true;
+}
+function populate(){
+ const options=[new Option('Selecionar perfil','')];
+ for(const a of accounts)options.push(new Option((a.client_company||a.client_name)+' · '+a.name+(a.expires_at<Date.now()?' (expirado)':''),String(a.id)));
+ $('account').replaceChildren(...options);
+ if(job&&!accounts.some(a=>a.id===job.account_id))$('account').append(new Option(job.account_name+' (desligado)',String(job.account_id)));
+ if(job){$('account').value=String(job.account_id);$('caption').value=job.caption;$('datetime').value=dateValue(job.scheduled_at);}
+ else{const matching=accounts.filter(a=>!query.get('client')||String(a.client_id)===query.get('client'));if(matching.length===1)$('account').value=String(matching[0].id);
+  $('datetime').value=query.get('date')&&/^\d{4}-\d{2}-\d{2}$/.test(query.get('date'))?query.get('date')+'T15:00':dateValue(Date.now()+3600000);}
+ redraw();
+}
+function jobStatus(){
+ const states={draft:'Rascunho',scheduled:'Agendado',processing:'A publicar',published:'Publicado',review:'Rever publicação'};
+ show(job?(states[job.status]||job.status)+(job.error?' · '+job.error:''):'',job?.status==='review');
+}
+function done(){if(window.parent!==window)window.parent.postMessage({type:'duit-media-publication-saved',jobId:Number(job.id)},location.origin);else location.href='/admin.html#calendar';}
+async function save(){
+ const accountId=Number($('account').value);
+ if(!accountId)throw Error('Selecione um perfil.');
+ const body={account_id:accountId,caption:$('caption').value,scheduled_at:inputDate()};
+ job=await request(job?'/posts/'+job.id:'/posts',json(job?'PATCH':'POST',body));
+ if(newImage){
+  job=await request('/posts/'+job.id+'/image',{method:'PUT',headers:{'Content-Type':newImage.type},body:newImage});newImage=null;removeImage=false;$('image').value='';
+ }else if(removeImage){await request('/posts/'+job.id+'/image',{method:'DELETE'});job=await request('/posts/'+job.id);removeImage=false;}
+ return job;
+}
+const confirmAction=async text=>typeof window.duitConfirm==='function'?window.duitConfirm(text):window.confirm(text);
+async function run(fn){
+ if(busy)return;busy=true;redraw();try{await fn();}catch(e){show(e.message,true);}finally{busy=false;redraw();}
+}
+$('caption').oninput=redraw;$('account').onchange=redraw;
+$('image').onchange=()=>{
+ const f=$('image').files[0];
+ if(!f)return;
+ if(!['image/jpeg','image/png'].includes(f.type)||f.size>8*1024*1024){$('image').value='';show('Selecione um JPG ou PNG até 8 MB.',true);return;}
+ newImage=f;removeImage=false;redraw();
+};
+$('remove-image').onclick=()=>{newImage=null;removeImage=true;$('image').value='';redraw();};
+$('save').onclick=()=>run(async()=>{await save();show('Rascunho gravado.');done();});
+async function queue(mode){
+ if(!$('caption').value.trim()&&!newImage&&(!job?.image_mime||removeImage))throw Error('Introduza texto ou uma imagem.');
+ const date=inputDate();if(mode==='schedule'&&Date.parse(date)<=Date.now())throw Error('Escolha uma data futura.');
+ const name=accounts.find(a=>a.id===Number($('account').value))?.name||'perfil selecionado';
+ if(!await confirmAction(mode==='now'?'Publicar agora, publicamente, no perfil '+name+'?':'Agendar publicação pública de '+name+' para '+new Date(date).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon'})+'?'))return;
+ await save();job=await request('/posts/'+job.id+'/queue',json('POST',{mode,confirm:true}));done();
+}
+$('publish').onclick=()=>run(()=>queue('now'));$('schedule').onclick=()=>run(()=>queue('schedule'));
+$('cancel').onclick=()=>run(async()=>{await request('/posts/'+job.id+'/cancel',json('POST',{}));job=await request('/posts/'+job.id);populate();jobStatus();});
+$('delete').onclick=()=>run(async()=>{if(await confirmAction('Apagar este rascunho?')){await request('/posts/'+job.id,{method:'DELETE'});done();}});
+$('review-no').onclick=()=>run(async()=>{if(await confirmAction('Confirmou diretamente no LinkedIn que este conteúdo NÃO foi publicado? Só então o rascunho será reaberto.')){job=await request('/posts/'+job.id+'/reconcile',json('POST',{action:'not_published',confirm:true}));populate();jobStatus();}});
+$('review-yes').onclick=()=>run(async()=>{const id=window.prompt('Indique o identificador do post publicado (urn:li:share:… ou urn:li:ugcPost:…).');if(!id)return;if(await confirmAction('Confirmar que este post já foi publicado no LinkedIn?')){job=await request('/posts/'+job.id+'/reconcile',json('POST',{action:'published',remote_id:id,confirm:true}));populate();jobStatus();}});
+(async()=>{try{accounts=await request('/accounts');const id=Number(query.get('publication'));if(id>0)job=await request('/posts/'+id);populate();jobStatus();}catch(e){show(e.message,true);for(const id of actions)$(id).disabled=true;}})();
+</script></body></html>
