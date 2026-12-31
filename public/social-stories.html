@@ -634,12 +634,12 @@ function populatePublicationEditor(job){
  if(job.reel_optimization){
   const opt=job.reel_optimization;
   const notice=document.createElement('div');notice.style.cssText='padding:14px;border:1px solid #e8d480;background:#fff9df;border-radius:12px;margin:12px 0;font-size:12px';
-  notice.textContent=opt.status==='ready'?'Reel otimizado · '+(opt.source_bytes/1000000).toFixed(1)+' MB → '+(opt.output_bytes/1000000).toFixed(1)+' MB. Original preservado até à publicação.':opt.status==='failed'?'Otimização falhou · '+(opt.error||'Pode voltar a tentar.'): 'O Reel está a ser preparado em segundo plano. Abra novamente quando estiver pronto.';
+  notice.textContent=opt.status==='ready'?'Reel otimizado · '+(opt.source_bytes/1000000).toFixed(1)+' MB → '+(opt.output_bytes/1000000).toFixed(1)+' MB. Original preservado até à publicação.':opt.status==='failed'?'Otimização falhou · '+(opt.error||'Pode voltar a tentar.'): 'O Reel está a ser preparado em segundo plano. O estado atualiza automaticamente.';
   if(opt.status==='failed'&&job.status==='draft'){
    const retry=document.createElement('button');retry.type='button';retry.className='secondary';retry.textContent='Voltar a otimizar';retry.style.margin='10px';retry.onclick=async()=>{retry.disabled=true;try{await request('/api/duit-social/publisher/jobs/'+job.id+'/reel-optimization/retry',{method:'POST'});location.reload();}catch(e){$('pub-status').textContent=e.message;retry.disabled=false;}};notice.append(retry);
   }
   $('editorial-source').before(notice);
-  if(optimizing)waitReelOptimization(job.id).then(()=>location.reload()).catch(e=>{notice.textContent=e.message;});
+  if(optimizing)waitReelOptimization(job.id).then(()=>location.reload()).catch(e=>{notice.textContent=e.message;location.reload();});
  }
 
 }
@@ -740,7 +740,7 @@ function renderCarouselOrder(){
  root.replaceChildren();
  if(!carousel)return;
  const entries=carouselPreviewEntries();
- const locked=editingPublication&&editingPublication.status!=='draft';
+ const locked=editingPublication&&(editingPublication.status!=='draft'||['queued','processing'].includes(editingPublication.reel_optimization?.status));
  entries.forEach((entry,index)=>{
   const tile=document.createElement('div');tile.className='duit-carousel-item';
   tile.draggable=!locked;
@@ -1382,21 +1382,37 @@ async function uploadPublicationFile(jobId,position,file){
  });
  if(!result.ok){const data=await result.json().catch(()=>({}));throw Error(data.error||'Não foi possível finalizar o Reel.');}
  const data=await result.json().catch(()=>({}));
- if(data.optimizing){
-  try{await waitReelOptimization(jobId);}catch(e){e.keepDraft=true;throw e;}
- }
+ if(data.optimizing)return {optimizing:true};
 }
 async function waitReelOptimization(jobId){
- const end=Date.now()+180000;
- while(Date.now()<end){
-  const state=await request('/api/duit-social/publisher/jobs/'+jobId+'/reel-optimization');
+ for(;;){
+  let state;
+  try{state=await request('/api/duit-social/publisher/jobs/'+jobId+'/reel-optimization');}
+  catch(e){$('pub-status').textContent='A restabelecer ligação para consultar a preparação do Reel…';await new Promise(r=>setTimeout(r,5000));continue;}
   if(state.status==='ready'){$('pub-status').textContent='Reel otimizado: '+(state.output_bytes/1000000).toFixed(1)+' MB.';return state;}
   if(state.status==='failed')throw Error('Otimização falhou: '+(state.error||'Volte a tentar no rascunho.'));
   if(!['queued','processing'].includes(state.status))throw Error('Não foi possível confirmar a preparação do Reel.');
-  $('pub-status').textContent=state.status==='queued'?'Reel original guardado. A aguardar otimização…':'A otimizar o Reel em alta qualidade. Pode demorar alguns minutos…';
+  const percent=Number.isFinite(state.progress)?' '+state.progress+'% ·':'';
+  $('pub-status').textContent=state.status==='queued'?'Reel original guardado. A aguardar otimização…':'A otimizar o Reel ·'+percent+' alta qualidade. Pode demorar alguns minutos. Não é necessário voltar a carregar.';
   await new Promise(resolve=>setTimeout(resolve,3000));
  }
- throw Error('O Reel continua a ser otimizado em segundo plano. O rascunho foi mantido; volte a abri-lo pelo calendário.');
+}
+async function handlePendingReel(jobId,saveAction){
+ const saved=await request('/api/duit-social/publisher/jobs/'+jobId);
+ const state=saved.reel_optimization;
+ if(!state||!['queued','processing','failed'].includes(state.status))return false;
+ editingPublication=saved;
+ $('pub-files').value='';
+ if(state.status==='failed'){returnToCalendarAfterSave(jobId);return true;}
+ if(saveAction==='draft'){
+  $('pub-status').textContent='Rascunho guardado. O Reel continua a ser otimizado em segundo plano.';
+  returnToCalendarAfterSave(jobId);
+  return true;
+ }
+ $('pub-status').textContent='Rascunho guardado. A aguardar preparação do Reel antes de confirmar a publicação…';
+ try{await waitReelOptimization(jobId);}catch(e){$('pub-status').textContent=e.message;returnToCalendarAfterSave(jobId);return true;}
+ editingPublication=await request('/api/duit-social/publisher/jobs/'+jobId);
+ return false;
 }
 async function publicationFile(file){
  if(file.type!=='image/png')return file;
@@ -1619,6 +1635,7 @@ $('publish-form').addEventListener('submit',async event=>{
       for(let i=0;i<prepared.length;i++)
         await uploadPublicationFile(editingPublication.id,i,prepared[i]);
     }
+    if(kind==='reel'&&await handlePendingReel(editingPublication.id,saveAction))return;
     editingPublication=await request('/api/duit-social/publisher/jobs/'+editingPublication.id);
     duitCarouselFiles=[];
     duitCarouselSavedIds=kind==='carousel'?editingPublication.files.map(file=>file.id):[];
@@ -1679,6 +1696,7 @@ $('publish-form').addEventListener('submit',async event=>{
      ? 'Rascunho existente atualizado. O calendário mantém uma única entrada.'
      : 'Rascunho guardado e associado ao post original no calendário.';
    // Confirmar na BD os ficheiros associados antes de sair ou publicar.
+   if(kind==='reel'&&await handlePendingReel(job.id,saveAction))return;
    await finishMediaSave(job.id,preparedFiles.length,saveAction);
  }catch(e){$('pub-status').textContent='Erro: '+e.message;}
  finally{
