@@ -3,7 +3,7 @@ FROM node:20-slim
 
 # Dependências nativas + Chromium para compilar better-sqlite3 e gerar PDFs
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      python3 make g++ ca-certificates chromium \
+      python3 make g++ ca-certificates chromium ffmpeg \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

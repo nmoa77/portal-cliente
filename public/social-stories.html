@@ -573,7 +573,8 @@ function populatePublicationEditor(job){
  $('pub-date').value=new Date(job.scheduled_at).toLocaleString('sv-SE',{timeZone:'Europe/Lisbon'}).replace(' ','T').slice(0,16);
  // Em rascunho pode alterar todos os campos. Um agendamento só pode
  // ser reaberto em rascunho antes de alterar canais, conta ou ficheiros.
- const canEdit=job.status==='draft';
+ const optimizing=['queued','processing'].includes(job.reel_optimization?.status);
+ const canEdit=job.status==='draft'&&!optimizing;
  for(const id of ['compose-client','pub-account','pub-kind','pub-ig','pub-fb','pub-threads',
                   'pub-caption','pub-caption-split','network-caption','pub-date'])$(id).disabled=!canEdit;
  if(!canEdit && job.status==='scheduled'){
@@ -618,7 +619,7 @@ function populatePublicationEditor(job){
  }else currentFiles.textContent='Ainda não existe ficheiro guardado nesta publicação.';
  fileLabel.append(currentFiles);
  duitRefreshPreviewFiles();
- $('pub-files').disabled=job.status!=='draft';
+ $('pub-files').disabled=!canEdit;
  const hint=document.createElement('p');hint.id='publication-files-help';hint.className='muted';
  hint.textContent=job.status==='draft'
    ? 'Pode manter o ficheiro atual. Se selecionar um novo, substitui o ficheiro da mesma posição.'
@@ -628,7 +629,17 @@ function populatePublicationEditor(job){
   $('publication-save-button').disabled=true;
   $('publication-publish-button').disabled=true;
   $('publication-schedule-button').disabled=true;
-  if(job.status!=='scheduled')$('pub-status').textContent='Publicação em processamento ou publicada: edição bloqueada para evitar envios duplicados.';
+  if(job.status!=='scheduled'&&!optimizing)$('pub-status').textContent='Publicação em processamento ou publicada: edição bloqueada para evitar envios duplicados.';
+ }
+ if(job.reel_optimization){
+  const opt=job.reel_optimization;
+  const notice=document.createElement('div');notice.style.cssText='padding:14px;border:1px solid #e8d480;background:#fff9df;border-radius:12px;margin:12px 0;font-size:12px';
+  notice.textContent=opt.status==='ready'?'Reel otimizado · '+(opt.source_bytes/1000000).toFixed(1)+' MB → '+(opt.output_bytes/1000000).toFixed(1)+' MB. Original preservado até à publicação.':opt.status==='failed'?'Otimização falhou · '+(opt.error||'Pode voltar a tentar.'): 'O Reel está a ser preparado em segundo plano. Abra novamente quando estiver pronto.';
+  if(opt.status==='failed'&&job.status==='draft'){
+   const retry=document.createElement('button');retry.type='button';retry.className='secondary';retry.textContent='Voltar a otimizar';retry.style.margin='10px';retry.onclick=async()=>{retry.disabled=true;try{await request('/api/duit-social/publisher/jobs/'+job.id+'/reel-optimization/retry',{method:'POST'});location.reload();}catch(e){$('pub-status').textContent=e.message;retry.disabled=false;}};notice.append(retry);
+  }
+  $('editorial-source').before(notice);
+  if(optimizing)waitReelOptimization(job.id).then(()=>location.reload()).catch(e=>{notice.textContent=e.message;});
  }
 
 }
@@ -1323,12 +1334,13 @@ $('pub-kind').addEventListener('change',()=>{
 });
 // A Meta recebe JPEG para Posts/Carrosséis; converter PNG no browser
 // antes de enviar, sem alterar o ficheiro original do utilizador.
-// Reels até 300 MB: carregamento sequencial por partes de 5 MB.
-const DUIT_REEL_MAX=300*1024*1024;
+// Reels Instagram até 1 GB de origem, com otimização acima de 300 MB.
+const DUIT_REEL_MAX=1000000000;
+const reelUploadMax=()=>selectedNetworks().includes('instagram')?DUIT_REEL_MAX:300*1024*1024;
 const DUIT_IMAGE_MAX=80*1024*1024;
 function validatePublicationFileSize(files,kind){
- if(files.some(file=>file.size>(kind==='reel'?DUIT_REEL_MAX:DUIT_IMAGE_MAX)))
-   throw Error(kind==='reel'?'Máximo 300 MB por Reel MP4.':'Máximo 80 MB por imagem.');
+ if(files.some(file=>file.size>(kind==='reel'?reelUploadMax():DUIT_IMAGE_MAX)))
+   throw Error(kind==='reel'?'Reel MP4: até '+(selectedNetworks().includes('instagram')?'1 GB de origem (otimização acima de 300 MB).':'300 MB.'):'Máximo 80 MB por imagem.');
 }
 async function uploadPublicationFile(jobId,position,file){
  const base='/api/duit-social/publisher/jobs/'+jobId+'/files/'+position;
@@ -1341,7 +1353,7 @@ async function uploadPublicationFile(jobId,position,file){
    }
    return;
  }
- if(file.size>DUIT_REEL_MAX)throw Error('Máximo 300 MB por Reel MP4.');
+ if(file.size>reelUploadMax())throw Error('O Reel ultrapassa o limite de carregamento selecionado.');
  const uploadId=crypto.randomUUID();
  const chunkSize=5*1024*1024;
  const total=Math.ceil(file.size/chunkSize);
@@ -1369,6 +1381,22 @@ async function uploadPublicationFile(jobId,position,file){
    body:JSON.stringify({size:file.size})
  });
  if(!result.ok){const data=await result.json().catch(()=>({}));throw Error(data.error||'Não foi possível finalizar o Reel.');}
+ const data=await result.json().catch(()=>({}));
+ if(data.optimizing){
+  try{await waitReelOptimization(jobId);}catch(e){e.keepDraft=true;throw e;}
+ }
+}
+async function waitReelOptimization(jobId){
+ const end=Date.now()+180000;
+ while(Date.now()<end){
+  const state=await request('/api/duit-social/publisher/jobs/'+jobId+'/reel-optimization');
+  if(state.status==='ready'){$('pub-status').textContent='Reel otimizado: '+(state.output_bytes/1000000).toFixed(1)+' MB.';return state;}
+  if(state.status==='failed')throw Error('Otimização falhou: '+(state.error||'Volte a tentar no rascunho.'));
+  if(!['queued','processing'].includes(state.status))throw Error('Não foi possível confirmar a preparação do Reel.');
+  $('pub-status').textContent=state.status==='queued'?'Reel original guardado. A aguardar otimização…':'A otimizar o Reel em alta qualidade. Pode demorar alguns minutos…';
+  await new Promise(resolve=>setTimeout(resolve,3000));
+ }
+ throw Error('O Reel continua a ser otimizado em segundo plano. O rascunho foi mantido; volte a abri-lo pelo calendário.');
 }
 async function publicationFile(file){
  if(file.type!=='image/png')return file;
@@ -1644,7 +1672,7 @@ $('publish-form').addEventListener('submit',async event=>{
      }
    }catch(e){
      // Nunca apagar um rascunho anterior se o upload de substituição falhar.
-     if(!job.reused) await request('/api/duit-social/publisher/jobs/'+job.id,{method:'DELETE'}).catch(()=>{});
+     if(!job.reused&&!e.keepDraft) await request('/api/duit-social/publisher/jobs/'+job.id,{method:'DELETE'}).catch(()=>{});
      throw e;
    }
    $('pub-status').textContent=job.reused

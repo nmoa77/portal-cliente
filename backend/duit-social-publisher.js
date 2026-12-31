@@ -75,8 +75,10 @@ function captionFor(job,network){
 }
 const publicRoot=()=>String(process.env.DUIT_SOCIAL_PUBLIC_URL||'').replace(/\/$/,'');
 const signingKey=()=>process.env.DUIT_SOCIAL_MEDIA_SIGNING_KEY||'';
+const {create:createReelOptimizer,META_MAX,SOURCE_MAX}=require('./duit-reel-optimizer');
 const enabled=()=>process.env.DUIT_SOCIAL_PUBLISH_ENABLED==='true'&&!!cfg()&&/^https:\/\//.test(publicRoot())&&signingKey().length>=32;
 function mediaPath(job,name){return path.join(folder,'job-'+job+'-'+name);}
+const reelOptimizer=createReelOptimizer({db,folder,mediaPath});
 // Em staging, só um clique explícito em «Publicar teste» autoriza
 // o worker a tratar aquele trabalho. Agendamentos antigos ficam intocados.
 if(!db.prepare("PRAGMA table_info(duit_publish_jobs)").all().some(c=>c.name==='test_manual_approved'))
@@ -115,9 +117,17 @@ function testRestriction(job){
  return null;
 }
 function validateJobMedia(job){
+ if(job.kind==='reel'){
+  const opt=reelOptimizer.info(job.id);
+  if(opt&&opt.status!=='ready')return {ok:false,error:opt.status==='failed'?'A otimização do Reel falhou. Volte a tentar ou substitua o vídeo.':'O Reel ainda está a ser preparado. Aguarde antes de publicar.'};
+ }
  const rows=db.prepare('SELECT position,mime,name FROM duit_publish_media WHERE job_id=? ORDER BY position').all(job.id);
  if(!validateMediaSet(job.kind,rows))
    return {ok:false,error:'Carregue os ficheiros por ordem e no formato adequado'};
+ if(job.kind==='reel'&&JSON.parse(job.networks).includes('instagram')){
+   try{if(fs.statSync(mediaPath(job.id,rows[0].name)).size>META_MAX)return {ok:false,error:'O Reel excede os 300 MB do Instagram. Volte a carregar o vídeo para o otimizar.'};}
+   catch(_){return {ok:false,error:'Ficheiro do Reel não encontrado.'};}
+ }
  // A Graph API de fotografias indica um limite de 10 MB por imagem.
  // Validar antes de pedir à Meta que tente descarregar o ficheiro.
  if(job.kind!=='reel' && JSON.parse(job.networks).includes('facebook')){
@@ -249,6 +259,7 @@ async function sendFacebook(job,media,account,token){
  return await graph(page+'/feed',params,token);
 }
 function removeMedia(jobId){
+ reelOptimizer.clear(jobId);
  const all=db.prepare('SELECT * FROM duit_publish_media WHERE job_id=?').all(jobId);
  for(const m of all){
   try{fs.unlinkSync(mediaPath(jobId,m.name));}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -259,19 +270,22 @@ function removeMedia(jobId){
 // publicar na Meta e remover o ficheiro. Nunca apagar conteúdo ainda em uso.
 function cleanupOrphanPublisherMedia(){
  const rows=db.prepare('SELECT job_id,name FROM duit_publish_media').all();
- const referenced=new Set(rows.map(r=>'job-'+r.job_id+'-'+r.name));
+ const referenced=new Set([...rows,...reelOptimizer.sourceNames()].map(r=>'job-'+r.job_id+'-'+r.name));
  const cutoff=Date.now()-24*60*60*1000;
  const completed=db.prepare("SELECT status FROM duit_publish_jobs WHERE id=?");
  let deleted=0,bytes=0;
  for(const name of fs.readdirSync(folder)){
   const match=/^job-([1-9][0-9]*)-[a-f0-9]{32}\.(?:jpg|mp4)$/.exec(name);
-  if(!match||referenced.has(name))continue;
+  // Interrupted chunk uploads are not DB-backed. Keep them for a day,
+  // then remove only the known temporary-name pattern.
+  const part=/^job-([1-9][0-9]*)-reel-[0-9a-f-]{36}\.part$/.exec(name);
+  if((!match&&!part)||referenced.has(name))continue;
   const full=path.join(folder,name);
   try{
    const stat=fs.statSync(full);
    // Confirmada a publicação em todos os canais, nenhum ficheiro local é necessário.
    // Órfãos de outros estados mantêm a proteção de 24 h.
-   const published=completed.get(Number(match[1]))?.status==='published';
+   const published=completed.get(Number((match||part)[1]))?.status==='published';
    if(!published&&stat.mtimeMs>=cutoff)continue;
    fs.unlinkSync(full);deleted++;bytes+=stat.size;
   }catch(err){if(err.code!=='ENOENT')console.warn('[duit-social] media órfã:',err.message);}
@@ -441,7 +455,7 @@ function register(app){
        FROM duit_publish_jobs j JOIN users u ON u.id=j.client_id
        LEFT JOIN duit_meta_accounts a ON a.id=j.account_id WHERE j.id=?`).get(id);
    if(!job)return res.status(404).json({error:'Publicação não encontrada'});
-   res.json({...job,networks:JSON.parse(job.networks),
+   res.json({...job,networks:JSON.parse(job.networks),reel_optimization:reelOptimizer.info(id),
      results:db.prepare('SELECT network,status,remote_id,error FROM duit_publish_results WHERE job_id=?').all(id),
      files:db.prepare('SELECT id,position,mime FROM duit_publish_media WHERE job_id=? ORDER BY position').all(id)});
  });
@@ -547,6 +561,7 @@ function register(app){
    if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:'Publicação inválida'});
    const job=db.prepare('SELECT * FROM duit_publish_jobs WHERE id=?').get(id);
    if(!job)return res.status(404).json({error:'Publicação não encontrada'});
+   if(reelOptimizer.busy(id))return res.status(409).json({error:'Aguarde a preparação do Reel antes de editar.'});
    if(job.status!=='draft')
      return res.status(409).json({error:'Para editar todos os campos, cancele primeiro o agendamento. Publicações em processamento ou publicadas não podem ser modificadas.'});
    const body=req.body||{};
@@ -593,7 +608,7 @@ function register(app){
  });
  // Upload de Reels maiores: partes de 5 MiB, sem carregar o vídeo inteiro
  // em memória. O ficheiro só substitui o anterior após conclusão validada.
- const REEL_MAX_BYTES=300*1024*1024;
+ const REEL_MAX_BYTES=SOURCE_MAX;
  const REEL_CHUNK_BYTES=5*1024*1024;
  function chunkParams(req,res){
    const id=Number(req.params.id),position=Number(req.params.position);
@@ -604,6 +619,7 @@ function register(app){
      {res.status(409).json({error:'Reel não editável'});return null;}
    if(!/^[0-9a-f-]{36}$/.test(upload))
      {res.status(400).json({error:'Identificador de upload inválido'});return null;}
+   if(reelOptimizer.busy(id)){res.status(409).json({error:'Já existe um Reel em preparação. Aguarde.'});return null;}
    const temp=mediaPath(id,'reel-'+upload+'.part');
    return {job,temp,index};
  }
@@ -612,8 +628,8 @@ function register(app){
    const params=chunkParams(req,res);if(!params)return;
    const {temp,index}=params;
    const declared=Number(req.get('x-duit-file-size'));
-   if(!Number.isSafeInteger(declared)||declared<=0||declared>REEL_MAX_BYTES)
-     return res.status(413).json({error:'Reels até 300 MB por ficheiro para publicação automática.'});
+   if(!Number.isSafeInteger(declared)||declared<=0||declared>REEL_MAX_BYTES||(!JSON.parse(params.job.networks).includes('instagram')&&declared>300*1024*1024))
+     return res.status(413).json({error:'Reels Instagram até 1 GB de origem; restantes Reels até 300 MB.'});
    const total=Math.ceil(declared/REEL_CHUNK_BYTES);
    if(!Number.isInteger(index)||index<0||index>=total)return res.status(400).json({error:'Parte inválida'});
    const expected=Math.min(REEL_CHUNK_BYTES,declared-index*REEL_CHUNK_BYTES);
@@ -622,6 +638,7 @@ function register(app){
    let fd;
    try{
      const current=fs.existsSync(temp)?fs.statSync(temp).size:0;
+     if(index===0&&current===0&&fs.statfsSync){const stat=fs.statfsSync(folder);if(stat.bavail*stat.bsize<declared+(declared>META_MAX?350000000:100000000))return res.status(507).json({error:'Não existe espaço livre suficiente para carregar este Reel.'});}
      const offset=index*REEL_CHUNK_BYTES;
      if(current===offset+expected)return res.json({ok:true,part:index,alreadyReceived:true});
      if(current!==offset)return res.status(409).json({error:'Envie as partes do vídeo por ordem.'});
@@ -641,14 +658,18 @@ function register(app){
    const params=chunkParams(req,res);if(!params)return;
    const {job,temp}=params;
    const declared=Number(req.body?.size);
-   if(!Number.isSafeInteger(declared)||declared<=0||declared>REEL_MAX_BYTES)
-     return res.status(413).json({error:'Reels até 300 MB.'});
+   if(!Number.isSafeInteger(declared)||declared<=0||declared>REEL_MAX_BYTES||(!JSON.parse(job.networks).includes('instagram')&&declared>300*1024*1024))
+     return res.status(413).json({error:'Reels Instagram até 1 GB de origem; restantes Reels até 300 MB.'});
    if(!fs.existsSync(temp)||fs.statSync(temp).size!==declared)
      return res.status(409).json({error:'Upload incompleto. O Reel não foi substituído.'});
    const fd=fs.openSync(temp,'r');
    const magic=Buffer.alloc(12);const count=fs.readSync(fd,magic,0,12,0);fs.closeSync(fd);
    if(count<12||magic.toString('ascii',4,8)!=='ftyp')
      return res.status(400).json({error:'Ficheiro MP4 inválido'});
+   if(declared>META_MAX&&JSON.parse(job.networks).includes('instagram')){
+     try{reelOptimizer.enqueue(job.id,temp,declared);return res.status(202).json({ok:true,optimizing:true,size:declared});}
+     catch(e){console.warn('[duit-reel] preparar original:',e.message);return res.status(500).json({error:'Não foi possível iniciar a otimização. O ficheiro anterior foi preservado.'});}
+   }
    const name=crypto.randomBytes(16).toString('hex')+'.mp4';
    const target=mediaPath(job.id,name);
    try{
@@ -657,11 +678,22 @@ function register(app){
      db.prepare(`INSERT INTO duit_publish_media(job_id,name,mime,position) VALUES (?,?,'video/mp4',0)
        ON CONFLICT(job_id,position) DO UPDATE SET name=excluded.name,mime=excluded.mime`).run(job.id,name);
      if(before)try{fs.unlinkSync(mediaPath(job.id,before.name));}catch(_){}
+     reelOptimizer.clear(job.id);
      res.json({ok:true,size:declared});
    }catch(e){
      console.error('[duit-media] concluir upload:',e.message);
      res.status(500).json({error:'Não foi possível concluir o upload do Reel.'});
    }
+ });
+ router.get('/jobs/:id/reel-optimization',(req,res)=>{
+  const id=Number(req.params.id);const job=db.prepare('SELECT id FROM duit_publish_jobs WHERE id=?').get(id);
+  if(!job)return res.status(404).json({error:'Publicação não encontrada'});
+  res.set('Cache-Control','no-store');res.json(reelOptimizer.info(id)||{status:'none'});
+ });
+ router.post('/jobs/:id/reel-optimization/retry',(req,res)=>{
+  const id=Number(req.params.id);const job=db.prepare("SELECT id FROM duit_publish_jobs WHERE id=? AND status='draft' AND kind='reel'").get(id);
+  if(!job||!reelOptimizer.retry(id))return res.status(409).json({error:'Não existe um Reel por otimizar que possa ser retomado.'});
+  res.json({ok:true});
  });
  // A ordem do carrossel é persistida antes de agendar ou publicar.
  // O estado tem de ser rascunho e os IDs devem corresponder exatamente
@@ -744,6 +776,7 @@ function register(app){
   const position=Number(req.params.position);
   if(!job||job.status!=='draft'||!Number.isInteger(position)||position<0||position>9||
     (job.kind!=='carousel'&&position!==0))return res.status(409).json({error:'Publicação não editável'});
+  if(reelOptimizer.busy(job.id))return res.status(409).json({error:'Aguarde a preparação do Reel.'});
   const mime=String(req.get('content-type')||'').split(';')[0];
   const image=mime==='image/jpeg'&&req.body?.[0]===255&&req.body?.[1]===216&&req.body?.[2]===255;
   const video=mime==='video/mp4'&&req.body?.toString('ascii',4,8)==='ftyp';
@@ -755,6 +788,7 @@ function register(app){
   db.prepare(`INSERT INTO duit_publish_media(job_id,name,mime,position) VALUES (?,?,?,?)
     ON CONFLICT(job_id,position) DO UPDATE SET name=excluded.name,mime=excluded.mime`).run(job.id,name,mime,position);
   if(before)try{fs.unlinkSync(mediaPath(job.id,before.name));}catch(_){}
+  reelOptimizer.clear(job.id);
   res.json({ok:true});
  });
  router.post('/jobs/:id/resume-pending',(req,res)=>{
@@ -875,6 +909,7 @@ function register(app){
   if(!Number.isSafeInteger(id)||id<=0)return res.status(400).json({error:'Publicação inválida'});
   const job=db.prepare('SELECT * FROM duit_publish_jobs WHERE id=?').get(id);
   if(!job)return res.status(404).json({error:'Publicação não encontrada'});
+  if(reelOptimizer.busy(id))return res.status(409).json({error:'Aguarde a preparação do Reel antes de apagar.'});
   // Antes de apagar um agendamento é obrigatório cancelar. O worker nunca
   // utiliza ficheiros de um draft, pelo que não existe envio em curso.
   // Não apagar trabalhos agendados nem em processamento: o worker pode
@@ -897,6 +932,7 @@ function register(app){
  });
 
  app.use('/api/duit-social/publisher',router);
+ reelOptimizer.start();
  try{cleanupCompleted();}catch(e){console.warn('[duit-social] limpeza inicial:',e.message);}
  try{cleanupOrphanPublisherMedia();}catch(e){console.warn('[duit-social] limpeza de órfãos:',e.message);}
  const publishedMediaCleanup=setInterval(()=>{
