@@ -38,7 +38,49 @@ module.exports=function(app){
     }
   });
 
-  app.post('/api/public/site-lead',(req,res)=>{
+
+  // Proteção específica do formulário de Contactos (não afeta as landing pages).
+  const attempts = new Map(), duplicates = new Map();
+  const urlPattern = /(?:https?:\/\/|www\.|[a-z0-9-]+\.(?:click|top|xyz|shop|site|online)\b)/i;
+  const ipOf = req => String(req.ip || req.socket?.remoteAddress || 'unknown');
+  function limitContact(req) {
+    const now=Date.now(), ip=ipOf(req);
+    // Janela móvel: máximo de 5 submissões por IP em 10 minutos.
+    if(attempts.size>5000) for(const [k,v] of attempts) if(now-v.last>600000) attempts.delete(k);
+    const previous=attempts.get(ip)||{times:[],last:now};
+    previous.times=previous.times.filter(t=>now-t<600000);
+    previous.times.push(now); previous.last=now; attempts.set(ip,previous);
+    return previous.times.length<=5;
+  }
+  function duplicateContact(name,email,phone,message) {
+    const now=Date.now();
+    if(duplicates.size>5000) for(const [k,v] of duplicates) if(now-v>600000) duplicates.delete(k);
+    const fingerprint=crypto.createHash('sha256').update([name,email,phone,message].join('|').toLowerCase()).digest('hex');
+    const old=duplicates.get(fingerprint);duplicates.set(fingerprint,now);
+    return !!old && now-old<600000;
+  }
+  app.get('/api/public/site-contact-config',(_req,res)=>{
+    res.set('Cache-Control','no-store');
+    res.json({turnstileSiteKey:process.env.TURNSTILE_SITE_KEY && process.env.TURNSTILE_SECRET_KEY ? process.env.TURNSTILE_SITE_KEY : null});
+  });
+  async function checkTurnstile(req) {
+    const secret=process.env.TURNSTILE_SECRET_KEY,siteKey=process.env.TURNSTILE_SITE_KEY;
+    if(!secret || !siteKey) return true; // ativar ambas as variáveis em conjunto no Railway
+    const token=String(req.body?.['cf-turnstile-response']||'');
+    if(!token || token.length>2048) return false;
+    try {
+      const body=new URLSearchParams({secret,response:token,remoteip:ipOf(req)});
+      const response=await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify',{
+        method:'POST',body,signal:AbortSignal.timeout(5000)
+      });
+      if(!response.ok)return false;
+      const result=await response.json();
+      return result.success===true &&
+        (!result.hostname || ['duit.pt','www.duit.pt'].includes(result.hostname));
+    } catch {return false;}
+  }
+
+  app.post('/api/public/site-lead',async(req,res)=>{
     const b=req.body||{};
     const name=clean(b.nome||b.name,150);
     const company=clean(b.empresa||b.company,150);
@@ -47,18 +89,20 @@ module.exports=function(app){
     const area=clean(b.area,120);
     const message=clean(b.mensagem||b.message,4000);
     if(!name||!email.includes('@')||!phone||!area)return res.status(400).json({erro:'Indique nome, email, telefone e área de interesse.'});
+    // Evita pedidos automatizados e links escondidos em campos de identificação.
+    if(b.website || b.site_url || urlPattern.test(name) || urlPattern.test(company))
+      return res.status(400).json({erro:'Não foi possível validar o contacto.'});
+    if(!limitContact(req))return res.status(429).json({erro:'Demasiados pedidos. Tente mais tarde.'});
+    if(duplicateContact(name,email,phone,message))return res.status(429).json({erro:'Este pedido já foi recebido.'});
+    if(!(await checkTurnstile(req)))return res.status(400).json({erro:'A verificação de segurança falhou. Atualize a página e tente novamente.'});
 
     try{
       const landingPageId=ensureWebsitePage();
       let u=db.prepare('SELECT * FROM users WHERE lower(email)=lower(?)').get(email);
       let uid;
       if(u){
+        // Um formulário público nunca deve substituir dados de um cliente existente.
         uid=u.id;
-        db.prepare(`UPDATE users SET
-          name=COALESCE(NULLIF(?,''),name),
-          company=COALESCE(NULLIF(?,''),company),
-          phone=COALESCE(NULLIF(?,''),phone)
-          WHERE id=?`).run(name,company,phone,uid);
       }else{
         const hash=bcrypt.hashSync(crypto.randomBytes(18).toString('base64url'),10);
         uid=Number(db.prepare(`INSERT INTO users(name,email,password_hash,role,company,phone,is_prospect,is_active)
@@ -66,7 +110,7 @@ module.exports=function(app){
       }
 
       const note='Lead recebido através de duit.pt · Área: '+area+(message?' · '+message:'');
-      db.prepare(`INSERT INTO prospect_crm(user_id,lead_status,priority,notes,landing_page_id,updated_at)
+      if(!u) db.prepare(`INSERT INTO prospect_crm(user_id,lead_status,priority,notes,landing_page_id,updated_at)
         VALUES(?,'interessado','atacar',?,?,datetime('now'))
         ON CONFLICT(user_id) DO UPDATE SET
           lead_status='interessado',
