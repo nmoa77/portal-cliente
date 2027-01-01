@@ -385,6 +385,7 @@ footer{padding:34px 0;background:#111;color:#777;border-top:1px solid #222}
     </div>
     <div class="contact-form reveal-right">
       <form id="siteForm">
+        <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px;opacity:0" aria-label="Deixar vazio">
         <div class="form-grid">
           <input name="nome" placeholder="Nome *" required>
           <input name="empresa" placeholder="Empresa">
@@ -397,6 +398,7 @@ footer{padding:34px 0;background:#111;color:#777;border-top:1px solid #222}
             <option value="Design + Redes Sociais">Design + Redes Sociais</option>
           </select>
           <textarea class="full" name="mensagem" placeholder="O que precisa?"></textarea>
+          <div class="full" id="duitTurnstile"></div>
           <button class="submit full" type="submit">Enviar pedido →</button>
         </div>
         <div class="form-note">Ao enviar aceita o tratamento dos dados para resposta ao seu pedido. Consulte a <a href="/politica-privacidade.html">Política de Privacidade</a>.</div>
@@ -530,9 +532,29 @@ document.querySelectorAll('.reveal,.reveal-left,.reveal-right').forEach((el,i)=>
   el.style.transitionDelay=(i%4)*55+'ms';io.observe(el)
 });
 
+
+// Proteção Turnstile disponível apenas quando as duas chaves são configuradas no Railway.
+(async()=>{
+  try{
+    const response=await fetch('/api/public/site-contact-config',{cache:'no-store'});
+    if(!response.ok)return;
+    const cfg=await response.json();
+    if(!cfg.turnstileSiteKey)return;
+    window.duitTurnstileRequired=true;
+    const script=document.createElement('script');
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    script.async=true;
+    script.onload=()=>window.turnstile.render('#duitTurnstile',{sitekey:cfg.turnstileSiteKey});
+    document.head.appendChild(script);
+  }catch{window.duitTurnstileRequired=false;}
+})();
+
 document.getElementById('siteForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const form=e.currentTarget,btn=form.querySelector('.submit'),data=Object.fromEntries(new FormData(form));
+  if(window.duitTurnstileRequired && !data['cf-turnstile-response']){
+    alert('Conclua a verificação de segurança antes de enviar.');return;
+  }
   btn.disabled=true;btn.textContent='A enviar…';
   try{
     const r=await fetch('/api/public/site-lead',{
@@ -546,6 +568,7 @@ document.getElementById('siteForm').addEventListener('submit',async e=>{
     document.getElementById('success').style.display='block';
   }catch(err){
     alert(err.message);
+    if(window.turnstile)window.turnstile.reset();
     btn.disabled=false;
     btn.textContent='Enviar pedido →';
   }
