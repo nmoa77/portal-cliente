@@ -93,8 +93,8 @@ module.exports=function(app){
     if(b.website || b.site_url || urlPattern.test(name) || urlPattern.test(company))
       return res.status(400).json({erro:'Não foi possível validar o contacto.'});
     if(!limitContact(req))return res.status(429).json({erro:'Demasiados pedidos. Tente mais tarde.'});
-    if(duplicateContact(name,email,phone,message))return res.status(429).json({erro:'Este pedido já foi recebido.'});
     if(!(await checkTurnstile(req)))return res.status(400).json({erro:'A verificação de segurança falhou. Atualize a página e tente novamente.'});
+    if(duplicateContact(name,email,phone,message))return res.status(429).json({erro:'Este pedido já foi recebido.'});
 
     try{
       const landingPageId=ensureWebsitePage();
